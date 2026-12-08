@@ -1,1 +1,15 @@
 @import "tailwindcss";
+
+@theme {
+  --color-wine-50: #fdf2f4;
+  --color-wine-100: #fbe6e9;
+  --color-wine-200: #f7cfd6;
+  --color-wine-300: #efa8b5;
+  --color-wine-400: #e3768b;
+  --color-wine-500: #d14864;
+  --color-wine-600: #a8283b;
+  --color-wine-700: #8b1e2d;
+  --color-wine-800: #731a27;
+  --color-wine-900: #5f1823;
+  --color-wine-950: #360910;
+}

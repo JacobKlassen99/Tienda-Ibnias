@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   PackageMinus,
   Wallet,
@@ -6,11 +6,11 @@ import {
   Hammer,
   Sparkles,
   CheckCircle2,
-  AlertCircle,
   Loader2,
   Calendar,
-  Layers,
   ArrowRight,
+  ChevronRight,
+  FilePlus2,
 } from 'lucide-react';
 import { BackendOptions, RegisterFormType } from '../types';
 import {
@@ -43,7 +43,8 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
   onErrorToast,
   onSessionExpired,
 }) => {
-  const [activeForm, setActiveForm] = useState<RegisterFormType>('inventario');
+  const [activeForm, setActiveForm] = useState<RegisterFormType | null>(null);
+  const formContainerRef = useRef<HTMLDivElement | null>(null);
   const [options, setOptions] = useState<BackendOptions>({
     inventario: [],
     caja: [],
@@ -315,7 +316,7 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
   const handleBonificacionesSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!bonDetalle.trim()) {
-      onErrorToast('Por favor ingrese el detalle de la bonificación.');
+      onErrorToast('Por favor ingrese la descripción de la bonificación.');
       return;
     }
     if (!bonMonto || Number(bonMonto) <= 0) {
@@ -354,52 +355,143 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
     }
   };
 
-  const formButtons: { id: RegisterFormType; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-    { id: 'inventario', label: 'Retiro de inventario', icon: PackageMinus },
-    { id: 'caja_banco', label: 'Gastos Efectivo y Banco', icon: Wallet },
-    { id: 'vencidos', label: 'Vencidos', icon: CalendarX },
-    { id: 'compra', label: 'Compra / Construcción', icon: Hammer },
-    { id: 'bonificaciones', label: 'Bonificaciones', icon: Sparkles },
+  const formButtons: {
+    id: RegisterFormType;
+    label: string;
+    description: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }[] = [
+    {
+      id: 'inventario',
+      label: 'Inventario',
+      description: 'Retiros de productos e insumos',
+      icon: PackageMinus,
+    },
+    {
+      id: 'caja_banco',
+      label: 'Efectivo y Banco',
+      description: 'Gastos operativos y pagos',
+      icon: Wallet,
+    },
+    {
+      id: 'vencidos',
+      label: 'Vencidos',
+      description: 'Productos vencidos o mermas',
+      icon: CalendarX,
+    },
+    {
+      id: 'compra',
+      label: 'Compra de bienes y Construcción',
+      description: 'Equipamiento y mejoras de tienda',
+      icon: Hammer,
+    },
+    {
+      id: 'bonificaciones',
+      label: 'Bonificaciones',
+      description: 'Ingresos adicionales sin categoría',
+      icon: Sparkles,
+    },
   ];
 
+  const selectedModule = formButtons.find((b) => b.id === activeForm) || null;
+  const SelectedIcon = selectedModule?.icon;
+
+  const handleSelectModule = (moduleId: RegisterFormType) => {
+    setActiveForm(moduleId);
+    setLastSaved(null);
+    requestAnimationFrame(() => {
+      if (formContainerRef.current) {
+        const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        formContainerRef.current.scrollIntoView({
+          behavior: prefersReduced ? 'auto' : 'smooth',
+          block: 'nearest',
+        });
+      }
+    });
+  };
+
   return (
-    <div className="max-w-xl mx-auto px-4 py-6 space-y-6">
-      {/* Category selector grid - High ergonomic contrast for Android mobile */}
-      <div>
-        <div className="flex items-center justify-between mb-2.5">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
-            <Layers className="h-3.5 w-3.5 text-teal-600" />
-            Seleccione tipo de registro
-          </span>
+    <div className="max-w-3xl mx-auto px-4 py-5 sm:py-7 space-y-6">
+      {/* Screen Header */}
+      <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200/90 shadow-xs">
+        <div className="flex items-center gap-3.5">
+          <div className="h-12 w-12 rounded-2xl bg-wine-700 text-white flex items-center justify-center shadow-md shadow-wine-700/20 shrink-0">
+            <FilePlus2 className="h-6 w-6" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-2xl font-black tracking-tight text-slate-900">
+              REGISTRAR GASTOS
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+              Seleccione el módulo correspondiente para registrar una operación
+            </p>
+          </div>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-          {formButtons.map((btn) => {
+
+        {/* Visual Module Selector Grid */}
+        <div
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 mt-5"
+          role="radiogroup"
+          aria-label="Módulos de registro"
+        >
+          {formButtons.map((btn, index) => {
             const Icon = btn.icon;
             const isSelected = activeForm === btn.id;
+            const spanClasses =
+              index < 3
+                ? 'lg:col-span-2'
+                : index === 3
+                ? 'lg:col-span-3'
+                : 'sm:col-span-2 lg:col-span-3';
+
             return (
               <button
                 key={btn.id}
+                type="button"
                 id={`form-btn-${btn.id}`}
-                onClick={() => {
-                  setActiveForm(btn.id);
-                  setLastSaved(null);
-                }}
-                className={`flex items-center gap-2.5 p-3 rounded-2xl border text-left transition touch-manipulation active:scale-[0.98] ${
+                role="radio"
+                aria-checked={isSelected}
+                onClick={() => handleSelectModule(btn.id)}
+                className={`group flex items-center gap-3.5 p-4 rounded-2xl border text-left transition-all duration-150 touch-manipulation active:scale-[0.99] cursor-pointer min-h-[72px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wine-700 focus-visible:ring-offset-2 ${spanClasses} ${
                   isSelected
-                    ? 'bg-teal-700 border-teal-700 text-white shadow-md shadow-teal-700/20'
-                    : 'bg-white border-slate-200/90 text-slate-700 hover:border-teal-400 hover:bg-slate-50'
+                    ? 'bg-wine-700 border-wine-700 text-white shadow-lg shadow-wine-700/25'
+                    : 'bg-white border-slate-200 text-slate-900 hover:border-wine-300 hover:bg-wine-50/40 shadow-2xs'
                 }`}
               >
                 <div
-                  className={`p-2 rounded-xl shrink-0 ${
-                    isSelected ? 'bg-white/20 text-white' : 'bg-teal-50 text-teal-700'
+                  className={`h-11 w-11 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+                    isSelected
+                      ? 'bg-white/20 text-white'
+                      : 'bg-slate-100 text-slate-700 group-hover:bg-wine-100 group-hover:text-wine-700'
                   }`}
                 >
-                  <Icon className="h-4 w-4" />
+                  <Icon className="h-5 w-5" />
                 </div>
-                <span className="text-xs sm:text-sm font-bold leading-tight line-clamp-2">
-                  {btn.label}
-                </span>
+
+                <div className="flex-1 min-w-0">
+                  <span
+                    className={`block text-sm sm:text-base font-bold leading-snug ${
+                      isSelected ? 'text-white' : 'text-slate-900'
+                    }`}
+                  >
+                    {btn.label}
+                  </span>
+                  <span
+                    className={`block text-xs mt-0.5 leading-snug ${
+                      isSelected ? 'text-wine-100' : 'text-slate-500'
+                    }`}
+                  >
+                    {btn.description}
+                  </span>
+                </div>
+
+                <div className="shrink-0">
+                  {isSelected ? (
+                    <CheckCircle2 className="h-5 w-5 text-white" />
+                  ) : (
+                    <ChevronRight className="h-5 w-5 text-slate-300 group-hover:text-wine-700 transition-colors" />
+                  )}
+                </div>
               </button>
             );
           })}
@@ -419,19 +511,28 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
         </div>
       )}
 
-      {/* ACTIVE FORM CONTAINER */}
-      <div className="bg-white rounded-3xl p-5 sm:p-7 shadow-xl border border-slate-200/80">
-        {/* Form Header */}
-        <div className="pb-4 mb-5 border-b border-slate-100 flex items-center justify-between">
-          <div>
-            <h2 className="text-lg sm:text-xl font-black text-slate-900 capitalize">
-              {formButtons.find((b) => b.id === activeForm)?.label}
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Los datos se sincronizarán directamente con Google Sheets
-            </p>
+      {/* ACTIVE FORM CONTAINER - Only rendered after a module is selected */}
+      {activeForm && selectedModule && (
+        <div
+          ref={formContainerRef}
+          className="bg-white rounded-3xl p-5 sm:p-7 shadow-xl border border-slate-200/80"
+        >
+          {/* Form Header */}
+          <div className="pb-4 mb-5 border-b border-slate-100 flex items-center gap-3">
+            {SelectedIcon && (
+              <div className="h-10 w-10 rounded-xl bg-wine-50 text-wine-700 flex items-center justify-center shrink-0">
+                <SelectedIcon className="h-5 w-5" />
+              </div>
+            )}
+            <div className="min-w-0">
+              <h2 className="text-lg sm:text-xl font-black text-slate-900">
+                {selectedModule.label}
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Los datos se sincronizarán directamente con Google Sheets
+              </p>
+            </div>
           </div>
-        </div>
 
         {/* 1. RETIRO DE INVENTARIO */}
         {activeForm === 'inventario' && (
@@ -446,7 +547,7 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
                   value={invFecha}
                   onChange={(e) => setInvFecha(e.target.value)}
                   required
-                  className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-800 focus:bg-white focus:border-teal-600 focus:outline-none"
+                  className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-800 focus:bg-white focus:border-wine-700 focus:outline-none"
                 />
               </div>
 
@@ -463,7 +564,7 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
                   onChange={(e) => setInvCantidad(e.target.value)}
                   placeholder="1"
                   required
-                  className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-semibold text-slate-900 focus:bg-white focus:border-teal-600 focus:outline-none"
+                  className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-semibold text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none"
                 />
               </div>
             </div>
@@ -478,7 +579,7 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
                 onChange={(e) => setInvProducto(e.target.value)}
                 placeholder="Ej. Detergente, Marcador, Cuaderno..."
                 required
-                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-900 focus:bg-white focus:border-teal-600 focus:outline-none placeholder:text-slate-400"
+                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none placeholder:text-slate-400"
               />
             </div>
 
@@ -490,7 +591,7 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
                 value={invDetalle}
                 onChange={(e) => setInvDetalle(e.target.value)}
                 required
-                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-800 focus:bg-white focus:border-teal-600 focus:outline-none"
+                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-800 focus:bg-white focus:border-wine-700 focus:outline-none"
               >
                 {options.inventario.map((opt) => (
                   <option key={opt} value={opt}>
@@ -517,22 +618,22 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
                   onChange={(e) => setInvPrecio(e.target.value)}
                   placeholder="0.00"
                   required
-                  className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 pl-10 pr-3.5 text-base font-bold text-slate-900 focus:bg-white focus:border-teal-600 focus:outline-none"
+                  className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 pl-10 pr-3.5 text-base font-bold text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none"
                 />
               </div>
             </div>
 
             {/* Total display automatically calculated: Cantidad * Precio */}
-            <div className="p-3.5 rounded-2xl bg-teal-50/80 border border-teal-200/80 flex items-center justify-between">
+            <div className="p-3.5 rounded-2xl bg-wine-50/80 border border-wine-200/80 flex items-center justify-between">
               <div>
-                <span className="text-xs font-bold text-teal-800 uppercase tracking-wide">
+                <span className="text-xs font-bold text-wine-800 uppercase tracking-wide">
                   Total Calculado
                 </span>
-                <p className="text-[11px] text-teal-600">
+                <p className="text-[11px] text-wine-700">
                   {invCantidad || 0} × Bs {Number(invPrecio || 0).toFixed(2)}
                 </p>
               </div>
-              <div className="text-xl sm:text-2xl font-black text-teal-900 font-mono">
+              <div className="text-xl sm:text-2xl font-black text-wine-900 font-mono">
                 Bs {invTotal.toFixed(2)}
               </div>
             </div>
@@ -541,7 +642,7 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
               id="submit-retiro-btn"
               type="submit"
               disabled={submitting}
-              className="w-full h-14 rounded-2xl bg-teal-700 hover:bg-teal-600 active:bg-teal-800 text-white font-bold text-base shadow-lg shadow-teal-700/25 transition flex items-center justify-center gap-2 active:scale-[0.99] touch-manipulation cursor-pointer disabled:opacity-75"
+              className="w-full h-14 rounded-2xl bg-wine-700 hover:bg-wine-600 active:bg-wine-800 text-white font-bold text-base shadow-lg shadow-wine-700/25 transition flex items-center justify-center gap-2 active:scale-[0.99] touch-manipulation cursor-pointer disabled:opacity-75"
             >
               {submitting ? (
                 <>
@@ -570,7 +671,7 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
                 value={cajaFecha}
                 onChange={(e) => setCajaFecha(e.target.value)}
                 required
-                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-800 focus:bg-white focus:border-teal-600 focus:outline-none"
+                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-800 focus:bg-white focus:border-wine-700 focus:outline-none"
               />
             </div>
 
@@ -584,7 +685,7 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
                 onChange={(e) => setCajaProducto(e.target.value)}
                 placeholder="Ej. Pago de luz, Flete de mercadería..."
                 required
-                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-900 focus:bg-white focus:border-teal-600 focus:outline-none placeholder:text-slate-400"
+                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none placeholder:text-slate-400"
               />
             </div>
 
@@ -596,7 +697,7 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
                 value={cajaDetalle}
                 onChange={(e) => setCajaDetalle(e.target.value)}
                 required
-                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-800 focus:bg-white focus:border-teal-600 focus:outline-none"
+                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-800 focus:bg-white focus:border-wine-700 focus:outline-none"
               >
                 {options.caja.map((opt) => (
                   <option key={opt} value={opt}>
@@ -623,7 +724,7 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
                   onChange={(e) => setCajaPrecio(e.target.value)}
                   placeholder="0.00"
                   required
-                  className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 pl-10 pr-3.5 text-base font-bold text-slate-900 focus:bg-white focus:border-teal-600 focus:outline-none"
+                  className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 pl-10 pr-3.5 text-base font-bold text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none"
                 />
               </div>
             </div>
@@ -632,7 +733,7 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
               id="submit-caja-btn"
               type="submit"
               disabled={submitting}
-              className="w-full h-14 rounded-2xl bg-teal-700 hover:bg-teal-600 active:bg-teal-800 text-white font-bold text-base shadow-lg shadow-teal-700/25 transition flex items-center justify-center gap-2 active:scale-[0.99] touch-manipulation cursor-pointer disabled:opacity-75"
+              className="w-full h-14 rounded-2xl bg-wine-700 hover:bg-wine-600 active:bg-wine-800 text-white font-bold text-base shadow-lg shadow-wine-700/25 transition flex items-center justify-center gap-2 active:scale-[0.99] touch-manipulation cursor-pointer disabled:opacity-75"
             >
               {submitting ? (
                 <>
@@ -662,7 +763,7 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
                   value={vencFecha}
                   onChange={(e) => setVencFecha(e.target.value)}
                   required
-                  className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-800 focus:bg-white focus:border-teal-600 focus:outline-none"
+                  className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-800 focus:bg-white focus:border-wine-700 focus:outline-none"
                 />
               </div>
 
@@ -679,7 +780,7 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
                   onChange={(e) => setVencCantidad(e.target.value)}
                   placeholder="Ej. 0.5, 1, 1.5"
                   required
-                  className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-semibold text-slate-900 focus:bg-white focus:border-teal-600 focus:outline-none"
+                  className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-semibold text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none"
                 />
               </div>
             </div>
@@ -694,7 +795,7 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
                 onChange={(e) => setVencProducto(e.target.value)}
                 placeholder="Ej. Leche 1L, Galletas, Tomate..."
                 required
-                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-900 focus:bg-white focus:border-teal-600 focus:outline-none placeholder:text-slate-400"
+                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none placeholder:text-slate-400"
               />
             </div>
 
@@ -716,7 +817,7 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
                     onChange={(e) => setVencPrecioCompra(e.target.value)}
                     placeholder="0.00"
                     required
-                    className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 pl-10 pr-3.5 text-base font-bold text-slate-900 focus:bg-white focus:border-teal-600 focus:outline-none"
+                    className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 pl-10 pr-3.5 text-base font-bold text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none"
                   />
                 </div>
               </div>
@@ -737,7 +838,7 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
                     value={vencPrecioVenta}
                     onChange={(e) => setVencPrecioVenta(e.target.value)}
                     placeholder="0.00"
-                    className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 pl-10 pr-3.5 text-base font-bold text-slate-900 focus:bg-white focus:border-teal-600 focus:outline-none"
+                    className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 pl-10 pr-3.5 text-base font-bold text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none"
                   />
                 </div>
               </div>
@@ -762,7 +863,7 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
               id="submit-vencidos-btn"
               type="submit"
               disabled={submitting}
-              className="w-full h-14 rounded-2xl bg-teal-700 hover:bg-teal-600 active:bg-teal-800 text-white font-bold text-base shadow-lg shadow-teal-700/25 transition flex items-center justify-center gap-2 active:scale-[0.99] touch-manipulation cursor-pointer disabled:opacity-75"
+              className="w-full h-14 rounded-2xl bg-wine-700 hover:bg-wine-600 active:bg-wine-800 text-white font-bold text-base shadow-lg shadow-wine-700/25 transition flex items-center justify-center gap-2 active:scale-[0.99] touch-manipulation cursor-pointer disabled:opacity-75"
             >
               {submitting ? (
                 <>
@@ -791,7 +892,7 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
                 value={compraFecha}
                 onChange={(e) => setCompraFecha(e.target.value)}
                 required
-                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-800 focus:bg-white focus:border-teal-600 focus:outline-none"
+                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-800 focus:bg-white focus:border-wine-700 focus:outline-none"
               />
             </div>
 
@@ -805,7 +906,7 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
                 onChange={(e) => setCompraProducto(e.target.value)}
                 placeholder="Ej. Cemento, Estantería metálica..."
                 required
-                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-900 focus:bg-white focus:border-teal-600 focus:outline-none placeholder:text-slate-400"
+                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none placeholder:text-slate-400"
               />
             </div>
 
@@ -817,7 +918,7 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
                 value={compraDetalle}
                 onChange={(e) => setCompraDetalle(e.target.value)}
                 required
-                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-800 focus:bg-white focus:border-teal-600 focus:outline-none"
+                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-800 focus:bg-white focus:border-wine-700 focus:outline-none"
               >
                 {options.compra.map((opt) => (
                   <option key={opt} value={opt}>
@@ -844,7 +945,7 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
                   onChange={(e) => setCompraPrecio(e.target.value)}
                   placeholder="0.00"
                   required
-                  className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 pl-10 pr-3.5 text-base font-bold text-slate-900 focus:bg-white focus:border-teal-600 focus:outline-none"
+                  className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 pl-10 pr-3.5 text-base font-bold text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none"
                 />
               </div>
             </div>
@@ -853,7 +954,7 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
               id="submit-compra-btn"
               type="submit"
               disabled={submitting}
-              className="w-full h-14 rounded-2xl bg-teal-700 hover:bg-teal-600 active:bg-teal-800 text-white font-bold text-base shadow-lg shadow-teal-700/25 transition flex items-center justify-center gap-2 active:scale-[0.99] touch-manipulation cursor-pointer disabled:opacity-75"
+              className="w-full h-14 rounded-2xl bg-wine-700 hover:bg-wine-600 active:bg-wine-800 text-white font-bold text-base shadow-lg shadow-wine-700/25 transition flex items-center justify-center gap-2 active:scale-[0.99] touch-manipulation cursor-pointer disabled:opacity-75"
             >
               {submitting ? (
                 <>
@@ -882,13 +983,13 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
                 value={bonFecha}
                 onChange={(e) => setBonFecha(e.target.value)}
                 required
-                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-800 focus:bg-white focus:border-teal-600 focus:outline-none"
+                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-800 focus:bg-white focus:border-wine-700 focus:outline-none"
               />
             </div>
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                Detalle / Origen del Ingreso
+                Descripción
               </label>
               <input
                 type="text"
@@ -896,10 +997,10 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
                 onChange={(e) => setBonDetalle(e.target.value)}
                 placeholder="Ej. Bonificación por metas, Descuento proveedor..."
                 required
-                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-900 focus:bg-white focus:border-teal-600 focus:outline-none placeholder:text-slate-400"
+                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none placeholder:text-slate-400"
               />
               <span className="text-[11px] text-slate-400 mt-1 block">
-                Las bonificaciones representan ingresos adicionales para la tienda.
+                Las bonificaciones representan ingresos adicionales para la tienda y no tienen categoría.
               </span>
             </div>
 
@@ -920,7 +1021,7 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
                   onChange={(e) => setBonMonto(e.target.value)}
                   placeholder="0.00"
                   required
-                  className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 pl-10 pr-3.5 text-base font-bold text-slate-900 focus:bg-white focus:border-teal-600 focus:outline-none"
+                  className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 pl-10 pr-3.5 text-base font-bold text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none"
                 />
               </div>
             </div>
@@ -929,7 +1030,7 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
               id="submit-bon-btn"
               type="submit"
               disabled={submitting}
-              className="w-full h-14 rounded-2xl bg-teal-700 hover:bg-teal-600 active:bg-teal-800 text-white font-bold text-base shadow-lg shadow-teal-700/25 transition flex items-center justify-center gap-2 active:scale-[0.99] touch-manipulation cursor-pointer disabled:opacity-75"
+              className="w-full h-14 rounded-2xl bg-wine-700 hover:bg-wine-600 active:bg-wine-800 text-white font-bold text-base shadow-lg shadow-wine-700/25 transition flex items-center justify-center gap-2 active:scale-[0.99] touch-manipulation cursor-pointer disabled:opacity-75"
             >
               {submitting ? (
                 <>
@@ -945,7 +1046,8 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
             </button>
           </form>
         )}
-      </div>
+        </div>
+      )}
     </div>
   );
 };

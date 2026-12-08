@@ -93,7 +93,7 @@ export const AdminElevationModal: React.FC<AdminElevationModalProps> = ({
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
               autoFocus
-              className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20 focus:outline-none"
+              className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-wine-700 focus:ring-2 focus:ring-wine-600/20 focus:outline-none"
             />
           </div>
 
@@ -108,7 +108,7 @@ export const AdminElevationModal: React.FC<AdminElevationModalProps> = ({
             <button
               type="submit"
               disabled={loading}
-              className="flex-1 py-2.5 px-4 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-semibold text-xs sm:text-sm shadow-md shadow-teal-600/20 flex items-center justify-center gap-2"
+              className="flex-1 py-2.5 px-4 rounded-xl bg-wine-700 hover:bg-wine-600 text-white font-semibold text-xs sm:text-sm shadow-md shadow-wine-700/20 flex items-center justify-center gap-2"
             >
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Autorizar'}
             </button>

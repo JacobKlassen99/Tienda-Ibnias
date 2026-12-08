@@ -54,17 +54,17 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-teal-900 via-teal-950 to-slate-950 flex flex-col justify-center items-center px-4 py-8">
+    <div className="min-h-screen bg-gradient-to-b from-wine-900 via-wine-950 to-slate-950 flex flex-col justify-center items-center px-4 py-8">
       <div className="w-full max-w-sm">
         {/* Brand Header */}
         <div className="text-center mb-8">
-          <div className="inline-flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-tr from-emerald-400 to-teal-500 shadow-2xl shadow-emerald-500/20 mb-4 ring-4 ring-teal-500/20">
+          <div className="inline-flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-tr from-wine-700 to-wine-500 shadow-2xl shadow-wine-950/60 mb-4 ring-4 ring-white/20">
             <Store className="h-11 w-11 text-white" />
           </div>
           <h1 className="text-2xl sm:text-3xl font-black tracking-wider text-white uppercase font-sans">
             Tienda Ibnias
           </h1>
-          <p className="mt-1 text-xs sm:text-sm text-teal-200/80 font-medium">
+          <p className="mt-1 text-xs sm:text-sm text-wine-200/85 font-medium">
             Registro de gastos, compras y bonificaciones
           </p>
         </div>
@@ -73,7 +73,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
         <div className="bg-white/95 backdrop-blur-md rounded-3xl p-6 sm:p-8 shadow-2xl border border-white/20">
           <div className="mb-5">
             <h2 className="text-lg font-bold text-slate-800 flex items-center gap-2">
-              <Lock className="h-5 w-5 text-teal-600" />
+              <Lock className="h-5 w-5 text-wine-700" />
               Acceso al Sistema
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -108,7 +108,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
                   autoComplete="username"
                   autoFocus
                   disabled={loading}
-                  className="w-full rounded-2xl border-2 border-slate-200 bg-slate-50 px-4 py-3.5 pl-11 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-teal-600 focus:outline-none focus:ring-4 focus:ring-teal-600/15 transition"
+                  className="w-full rounded-2xl border-2 border-slate-200 bg-slate-50 px-4 py-3.5 pl-11 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-wine-700 focus:outline-none focus:ring-4 focus:ring-wine-700/15 transition"
                 />
                 <div className="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400">
                   <User className="h-5 w-5" />
@@ -134,7 +134,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
                   placeholder="••••••••"
                   autoComplete="current-password"
                   disabled={loading}
-                  className="w-full rounded-2xl border-2 border-slate-200 bg-slate-50 px-4 py-3.5 pl-11 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-teal-600 focus:outline-none focus:ring-4 focus:ring-teal-600/15 transition tracking-widest"
+                  className="w-full rounded-2xl border-2 border-slate-200 bg-slate-50 px-4 py-3.5 pl-11 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-wine-700 focus:outline-none focus:ring-4 focus:ring-wine-700/15 transition tracking-widest"
                 />
                 <div className="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400">
                   <Lock className="h-5 w-5" />
@@ -148,7 +148,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
                 id="btn-ingresar"
                 type="submit"
                 disabled={loading}
-                className="w-full h-14 rounded-2xl bg-teal-600 hover:bg-teal-500 active:bg-teal-700 text-white font-bold text-base sm:text-lg shadow-lg shadow-teal-600/30 transition flex items-center justify-center gap-2 active:scale-[0.99] touch-manipulation disabled:opacity-70 cursor-pointer"
+                className="w-full h-14 rounded-2xl bg-wine-700 hover:bg-wine-600 active:bg-wine-800 text-white font-bold text-base sm:text-lg shadow-lg shadow-wine-700/30 transition flex items-center justify-center gap-2 active:scale-[0.99] touch-manipulation disabled:opacity-70 cursor-pointer"
               >
                 {loading ? (
                   <>
@@ -164,7 +164,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
         </div>
 
         {/* Footer */}
-        <div className="mt-8 text-center text-xs text-teal-300/60">
+        <div className="mt-8 text-center text-xs text-wine-300/70">
           Tienda Ibnias &bull; Google Sheets Cloud
         </div>
       </div>

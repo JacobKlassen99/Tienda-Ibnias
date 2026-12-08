@@ -17,7 +17,7 @@ export const PWAInstallButton: React.FC = () => {
       <button
         id="pwa-install-btn"
         onClick={install}
-        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-600 text-white text-xs font-semibold shadow-sm transition active:scale-95 touch-manipulation"
+        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-wine-700 hover:bg-wine-600 text-white text-xs font-semibold shadow-sm transition active:scale-95 touch-manipulation"
         title="Instalar como App en tu teléfono"
       >
         <Download className="h-4 w-4" />
@@ -33,7 +33,7 @@ export const PWAInstallButton: React.FC = () => {
         <button
           id="pwa-ios-install-btn"
           onClick={() => setShowIOSGuide(true)}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-teal-800/80 hover:bg-teal-700 text-teal-100 text-xs font-medium border border-teal-600/40"
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-wine-800/80 hover:bg-wine-700 text-wine-100 text-xs font-medium border border-wine-500/40"
         >
           <Smartphone className="h-3.5 w-3.5" />
           <span>Instalar en iPhone</span>
@@ -43,8 +43,8 @@ export const PWAInstallButton: React.FC = () => {
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
             <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl text-slate-800">
               <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <h3 className="text-base font-bold text-teal-900 flex items-center gap-2">
-                  <Smartphone className="h-5 w-5 text-teal-600" />
+                <h3 className="text-base font-bold text-wine-900 flex items-center gap-2">
+                  <Smartphone className="h-5 w-5 text-wine-700" />
                   Instalar en tu iPhone
                 </h3>
                 <button
@@ -56,7 +56,7 @@ export const PWAInstallButton: React.FC = () => {
               </div>
               <div className="mt-4 space-y-3 text-sm text-slate-600">
                 <div className="flex items-start gap-3">
-                  <div className="p-1.5 bg-teal-50 text-teal-700 rounded-lg shrink-0 mt-0.5">
+                  <div className="p-1.5 bg-wine-50 text-wine-700 rounded-lg shrink-0 mt-0.5">
                     <Share2 className="h-4 w-4" />
                   </div>
                   <p>
@@ -64,7 +64,7 @@ export const PWAInstallButton: React.FC = () => {
                   </p>
                 </div>
                 <div className="flex items-start gap-3">
-                  <div className="p-1.5 bg-teal-50 text-teal-700 rounded-lg shrink-0 mt-0.5">
+                  <div className="p-1.5 bg-wine-50 text-wine-700 rounded-lg shrink-0 mt-0.5">
                     <Download className="h-4 w-4" />
                   </div>
                   <p>
@@ -74,7 +74,7 @@ export const PWAInstallButton: React.FC = () => {
               </div>
               <button
                 onClick={() => setShowIOSGuide(false)}
-                className="mt-6 w-full rounded-xl bg-teal-700 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 active:scale-98 transition"
+                className="mt-6 w-full rounded-xl bg-wine-700 py-2.5 text-sm font-semibold text-white hover:bg-wine-800 active:scale-98 transition"
               >
                 Entendido
               </button>

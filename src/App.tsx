@@ -92,7 +92,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-100 flex flex-col text-slate-900 pb-20 sm:pb-8 selection:bg-teal-600 selection:text-white">
+    <div className="min-h-screen bg-slate-100 flex flex-col text-slate-900 pb-20 sm:pb-8 selection:bg-wine-700 selection:text-white">
       {/* Header */}
       <Navbar
         currentTab={activeTab}
@@ -142,7 +142,7 @@ export default function App() {
             onClick={() => setActiveTab('registrar')}
             className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition ${
               activeTab === 'registrar'
-                ? 'text-teal-700 font-bold bg-teal-50'
+                ? 'text-wine-700 font-bold bg-wine-50'
                 : 'text-slate-500 hover:text-slate-900'
             }`}
           >
@@ -154,7 +154,7 @@ export default function App() {
             onClick={() => setActiveTab('reportes')}
             className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition ${
               activeTab === 'reportes'
-                ? 'text-teal-700 font-bold bg-teal-50'
+                ? 'text-wine-700 font-bold bg-wine-50'
                 : 'text-slate-500 hover:text-slate-900'
             }`}
           >
@@ -166,7 +166,7 @@ export default function App() {
             onClick={() => setActiveTab('admin')}
             className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition ${
               activeTab === 'admin'
-                ? 'text-teal-700 font-bold bg-teal-50'
+                ? 'text-wine-700 font-bold bg-wine-50'
                 : 'text-slate-500 hover:text-slate-900'
             }`}
           >

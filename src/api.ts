@@ -150,9 +150,20 @@ export function parseSheetRow(
       monto = Math.abs(Number(val3) || 0);
     }
   } else if (hoja === 'Bonificaciones') {
+    // Bonificaciones: Col A: FECHA, Col B: DESCRIPCIÓN (DETALLE en la hoja), Col C: MONTO
+    // Los registros de Bonificaciones no tienen categoría. Su descripción se almacena como producto y detalle permanece vacío.
     producto = String(valores[1] || '').trim();
-    detalle = String(valores[1] || '').trim();
-    monto = Number(valores[2]) || Number(valores[1]) || 0;
+    detalle = '';
+    const val2Num = valores[2] !== undefined && valores[2] !== '' ? Number(valores[2]) : NaN;
+    const val1Num = valores[1] !== undefined && valores[1] !== '' ? Number(valores[1]) : NaN;
+    if (!isNaN(val2Num)) {
+      monto = Math.abs(val2Num);
+    } else if (!isNaN(val1Num)) {
+      monto = Math.abs(val1Num);
+      producto = 'Bonificación';
+    } else {
+      monto = 0;
+    }
   } else {
     producto = String(valores[1] || '').trim();
     detalle = String(valores[2] || '').trim();
@@ -160,7 +171,7 @@ export function parseSheetRow(
   }
 
   if (!producto) {
-    producto = hoja === 'Vencidos' ? 'Vencido' : (hoja === 'Bonificaciones' ? (detalle || 'Bonificación') : 'Sin descripción');
+    producto = hoja === 'Vencidos' ? 'Vencido' : (hoja === 'Bonificaciones' ? 'Bonificación' : 'Sin descripción');
   }
 
   // Filtrar filas totalmente vacías

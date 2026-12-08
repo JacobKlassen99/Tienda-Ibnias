@@ -24,8 +24,8 @@ export const PWAUpdateBanner: React.FC<PWAUpdateBannerProps> = ({
     >
       <div className="bg-slate-900/95 backdrop-blur-md text-white p-4 rounded-2xl shadow-2xl border border-slate-700/80 flex flex-col gap-3">
         <div className="flex items-start gap-3">
-          <div className="p-2 rounded-xl bg-teal-500/20 text-teal-300 shrink-0 mt-0.5 border border-teal-500/30">
-            <Sparkles className="h-5 w-5 text-teal-400" />
+          <div className="p-2 rounded-xl bg-wine-700/25 text-wine-200 shrink-0 mt-0.5 border border-wine-500/30">
+            <Sparkles className="h-5 w-5 text-wine-300" />
           </div>
 
           <div className="flex-1 min-w-0 pr-1">
@@ -58,7 +58,7 @@ export const PWAUpdateBanner: React.FC<PWAUpdateBannerProps> = ({
           <button
             onClick={onUpdate}
             disabled={updating}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 active:bg-teal-700 text-white text-xs font-semibold shadow-md transition disabled:opacity-50 active:scale-95"
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-wine-700 hover:bg-wine-600 active:bg-wine-800 text-white text-xs font-semibold shadow-md transition disabled:opacity-50 active:scale-95"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${updating ? 'animate-spin' : ''}`} />
             <span>{updating ? 'Actualizando...' : 'Actualizar ahora'}</span>

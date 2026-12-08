@@ -174,7 +174,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 onChange={(e) => setAdminPass(e.target.value)}
                 placeholder="••••••••"
                 autoFocus
-                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-900 focus:bg-white focus:border-teal-600 focus:outline-none"
+                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none"
               />
             </div>
 
@@ -182,7 +182,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               id="unlock-admin-btn"
               type="submit"
               disabled={elevationLoading}
-              className="w-full h-12 rounded-xl bg-teal-700 hover:bg-teal-600 text-white font-bold text-sm shadow-md shadow-teal-700/20 transition flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full h-12 rounded-xl bg-wine-700 hover:bg-wine-600 text-white font-bold text-sm shadow-md shadow-wine-700/20 transition flex items-center justify-center gap-2 cursor-pointer"
             >
               {elevationLoading ? (
                 <>
@@ -222,7 +222,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
       {/* 1. CAMBIAR CONTRASEÑA DE ACCESO (USUARIO) */}
       <div className="bg-white rounded-3xl p-5 sm:p-6 shadow-md border border-slate-200">
         <div className="flex items-center gap-2.5 pb-4 border-b border-slate-100">
-          <div className="p-2 rounded-xl bg-teal-50 text-teal-700">
+          <div className="p-2 rounded-xl bg-wine-50 text-wine-700">
             <UserCheck className="h-5 w-5" />
           </div>
           <div>
@@ -248,7 +248,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   onChange={(e) => setUserNewPass(e.target.value)}
                   placeholder="Nueva contraseña"
                   required
-                  className="w-full h-11 rounded-xl border border-slate-300 bg-slate-50 px-3 pr-10 text-xs font-medium text-slate-900 focus:bg-white focus:border-teal-600 focus:outline-none"
+                  className="w-full h-11 rounded-xl border border-slate-300 bg-slate-50 px-3 pr-10 text-xs font-medium text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none"
                 />
                 <button
                   type="button"
@@ -270,7 +270,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 onChange={(e) => setUserConfirmPass(e.target.value)}
                 placeholder="Repita la nueva contraseña"
                 required
-                className="w-full h-11 rounded-xl border border-slate-300 bg-slate-50 px-3 text-xs font-medium text-slate-900 focus:bg-white focus:border-teal-600 focus:outline-none"
+                className="w-full h-11 rounded-xl border border-slate-300 bg-slate-50 px-3 text-xs font-medium text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none"
               />
             </div>
           </div>
@@ -279,7 +279,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
             id="btn-cambiar-pass-usuario"
             type="submit"
             disabled={userLoading}
-            className="w-full h-11 rounded-xl bg-teal-700 hover:bg-teal-600 text-white font-bold text-xs sm:text-sm shadow-sm transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-75"
+            className="w-full h-11 rounded-xl bg-wine-700 hover:bg-wine-600 text-white font-bold text-xs sm:text-sm shadow-sm transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-75"
           >
             {userLoading ? (
               <>
@@ -322,7 +322,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   onChange={(e) => setAdminNewPass(e.target.value)}
                   placeholder="Nueva clave admin"
                   required
-                  className="w-full h-11 rounded-xl border border-slate-300 bg-slate-50 px-3 pr-10 text-xs font-medium text-slate-900 focus:bg-white focus:border-teal-600 focus:outline-none"
+                  className="w-full h-11 rounded-xl border border-slate-300 bg-slate-50 px-3 pr-10 text-xs font-medium text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none"
                 />
                 <button
                   type="button"
@@ -344,7 +344,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 onChange={(e) => setAdminConfirmPass(e.target.value)}
                 placeholder="Repita la clave admin"
                 required
-                className="w-full h-11 rounded-xl border border-slate-300 bg-slate-50 px-3 text-xs font-medium text-slate-900 focus:bg-white focus:border-teal-600 focus:outline-none"
+                className="w-full h-11 rounded-xl border border-slate-300 bg-slate-50 px-3 text-xs font-medium text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none"
               />
             </div>
           </div>
@@ -370,7 +370,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
       {/* 3. GOOGLE SHEETS & SYSTEM STATUS */}
       <div className="bg-slate-100 rounded-3xl p-5 border border-slate-200 text-xs text-slate-600 space-y-3">
         <div className="flex items-center gap-2 font-bold text-slate-800">
-          <Database className="h-4 w-4 text-teal-700" />
+          <Database className="h-4 w-4 text-wine-700" />
           <span>Estructura de Google Sheets Conectada</span>
         </div>
         <div className="grid grid-cols-2 gap-2">

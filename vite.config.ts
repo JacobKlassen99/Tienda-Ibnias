@@ -17,7 +17,7 @@ export default defineConfig(() => {
           name: 'Tienda Ibnias',
           short_name: 'Ibnias',
           description: 'Registro de gastos, inventario, vencidos, compras y bonificaciones',
-          theme_color: '#0f766e',
+          theme_color: '#8B1E2D',
           background_color: '#f8fafc',
           display: 'standalone',
           start_url: '/',
