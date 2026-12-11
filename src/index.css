@@ -13,3 +13,139 @@
   --color-wine-900: #5f1823;
   --color-wine-950: #360910;
 }
+
+@layer base {
+  html,
+  body {
+    overflow-x: clip;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+.glass-canvas {
+  background:
+    radial-gradient(circle at 12% 8%, rgba(139, 30, 45, 0.08) 0%, transparent 42%),
+    radial-gradient(circle at 88% 14%, rgba(148, 163, 184, 0.14) 0%, transparent 44%),
+    linear-gradient(180deg, #f4f5f8 0%, #eef0f5 100%);
+}
+
+.admin-glass-canvas {
+  background:
+    radial-gradient(circle at 15% 10%, rgba(148, 163, 184, 0.12) 0%, transparent 44%),
+    radial-gradient(circle at 85% 12%, rgba(203, 213, 225, 0.16) 0%, transparent 46%),
+    linear-gradient(180deg, #f5f6f8 0%, #eef0f4 100%);
+}
+
+.glass-panel {
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 10px 28px -12px rgba(15, 23, 42, 0.08);
+}
+
+.glass-surface {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  border: 1px solid rgba(226, 232, 240, 0.85);
+}
+
+.pb-safe {
+  padding-bottom: max(0.45rem, env(safe-area-inset-bottom));
+}
+
+.admin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
+}
+
+.admin-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.admin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.admin-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.45);
+  border-radius: 9999px;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 9mm;
+  }
+
+  @page landscapePage {
+    size: A4 landscape;
+    margin: 9mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    height: auto !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body.printing-document .no-print {
+    display: none !important;
+  }
+
+  body.printing-document #root > * {
+    height: auto !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  body.printing-document #ibnias-print-root {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    background: #ffffff !important;
+    overflow: visible !important;
+  }
+
+  body.printing-document.printing-landscape #ibnias-print-root {
+    page: landscapePage;
+  }
+
+  body.printing-document.printing-half-a4 #ibnias-print-root .print-receipt-sheet {
+    max-height: 138mm;
+    border-bottom: 1px dashed #cbd5e1;
+    padding: 3mm 1mm 5mm 1mm !important;
+  }
+
+  body.printing-document #ibnias-print-root .print-a4-sheet {
+    padding: 1mm !important;
+  }
+
+  body.printing-document #ibnias-print-root table {
+    page-break-inside: auto;
+    border-collapse: collapse;
+  }
+
+  body.printing-document #ibnias-print-root tr {
+    page-break-inside: avoid;
+    break-inside: avoid;
+    page-break-after: auto;
+  }
+
+  body.printing-document #ibnias-print-root thead {
+    display: table-header-group;
+  }
+
+  body.printing-document #ibnias-print-root tfoot {
+    display: table-row-group;
+  }
+}

@@ -1,166 +1,373 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  PackageMinus,
-  Wallet,
-  CalendarX,
-  Hammer,
-  Sparkles,
-  CheckCircle2,
-  Loader2,
+  ArrowLeft,
   Calendar,
-  ArrowRight,
+  CheckCircle2,
   ChevronRight,
-  FilePlus2,
+  Info,
+  Loader2,
+  Check,
 } from 'lucide-react';
-import { BackendOptions, RegisterFormType } from '../types';
 import {
-  addInventory,
+  BackendOptions,
+  GeneralSyncModule,
+  RegisterFormType,
+  WriteStatus,
+} from '../types';
+import {
+  addBonus,
   addCashExpense,
   addExpired,
+  addInventory,
   addPurchase,
-  addBonus,
-  getOptions,
+  isAmbiguousWriteResponse,
 } from '../api';
+import { verifyGeneralWriteOutcome } from '../sync/syncService';
+import { formatBs, formatNumber, parseInputNumber } from '../utils/adminFormat';
+import { getLocalTodayCalendarISO, parseCalendarDate } from '../utils/calendarDate';
+import { GENERAL_MODULES_META, getModuleMetaByFormId } from '../utils/generalModules';
+import { CustomSelect } from './CustomSelect';
+import { WriteStatusNotice } from './WriteStatusNotice';
 
 interface RegisterFormsProps {
   token: string;
+  options: BackendOptions;
   onSuccessToast: (msg: string) => void;
   onErrorToast: (msg: string) => void;
   onSessionExpired: () => void;
+  onDataChanged?: (module: GeneralSyncModule) => void;
 }
 
-const getTodayString = () => {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-};
+const getTodayString = () => getLocalTodayCalendarISO();
+
+const INPUT_BASE_CLASS =
+  'w-full h-11 rounded-xl border border-slate-200 bg-slate-50/90 px-3.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition';
+
+function sanitizeTypingNumeric(raw: string): string {
+  // Permite escribir decimales normalmente, y si viene pegado con formato tipo "12,500.75" lo normaliza directo
+  if (raw.includes(',') && raw.includes('.')) {
+    const parsed = parseInputNumber(raw);
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      return String(parsed);
+    }
+  }
+  return raw.replace(/[^\d.,]/g, '');
+}
+
+function handleNumericPaste(
+  e: React.ClipboardEvent<HTMLInputElement>,
+  setter: React.Dispatch<React.SetStateAction<string>>
+) {
+  const pasted = e.clipboardData?.getData('text');
+  if (!pasted) return;
+  const parsed = parseInputNumber(pasted);
+  if (Number.isFinite(parsed) && parsed >= 0) {
+    e.preventDefault();
+    setter(String(parsed));
+  }
+}
+
+function normalizeOnBlur(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const parsed = parseInputNumber(trimmed);
+  if (!Number.isFinite(parsed) || parsed < 0) return trimmed;
+  return String(parsed);
+}
+
+function toValidNumber(raw: string): number {
+  if (!raw.trim()) return 0;
+  const parsed = parseInputNumber(raw);
+  return Number.isFinite(parsed) ? parsed : NaN;
+}
 
 export const RegisterForms: React.FC<RegisterFormsProps> = ({
   token,
+  options,
   onSuccessToast,
   onErrorToast,
   onSessionExpired,
+  onDataChanged,
 }) => {
   const [activeForm, setActiveForm] = useState<RegisterFormType | null>(null);
-  const formContainerRef = useRef<HTMLDivElement | null>(null);
-  const [options, setOptions] = useState<BackendOptions>({
-    inventario: [],
-    caja: [],
-    compra: [],
-  });
-  const [loadingOptions, setLoadingOptions] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [writeStatus, setWriteStatus] = useState<WriteStatus>('idle');
+  const [writeMessage, setWriteMessage] = useState<string | null>(null);
+  const [verifyingWrite, setVerifyingWrite] = useState(false);
+  const pendingVerifyRef = useRef<(() => Promise<void>) | null>(null);
   const [lastSaved, setLastSaved] = useState<{ form: string; detail: string } | null>(null);
 
-  // Form states
   // 1. Retiro de inventario
   const [invFecha, setInvFecha] = useState(getTodayString());
-  const [invCantidad, setInvCantidad] = useState<number | string>(1);
+  const [invCantidad, setInvCantidad] = useState<string>('1');
   const [invProducto, setInvProducto] = useState('');
   const [invDetalle, setInvDetalle] = useState('');
-  const [invPrecio, setInvPrecio] = useState<number | string>('');
+  const [invPrecio, setInvPrecio] = useState<string>('');
 
-  // 2. Gastos de Caja & Banco
+  // 2. Efectivo y Banco
   const [cajaFecha, setCajaFecha] = useState(getTodayString());
   const [cajaProducto, setCajaProducto] = useState('');
   const [cajaDetalle, setCajaDetalle] = useState('');
-  const [cajaPrecio, setCajaPrecio] = useState<number | string>('');
+  const [cajaPrecio, setCajaPrecio] = useState<string>('');
 
   // 3. Vencidos
   const [vencFecha, setVencFecha] = useState(getTodayString());
-  const [vencCantidad, setVencCantidad] = useState<number | string>(1);
+  const [vencCantidad, setVencCantidad] = useState<string>('1');
   const [vencProducto, setVencProducto] = useState('');
-  const [vencPrecioCompra, setVencPrecioCompra] = useState<number | string>('');
-  const [vencPrecioVenta, setVencPrecioVenta] = useState<number | string>(0);
+  const [vencPrecioCompra, setVencPrecioCompra] = useState<string>('');
+  const [vencPrecioVenta, setVencPrecioVenta] = useState<string>('0');
 
-  // 4. Compra / Construcción
+  // 4. Compra y Construcción
   const [compraFecha, setCompraFecha] = useState(getTodayString());
   const [compraProducto, setCompraProducto] = useState('');
   const [compraDetalle, setCompraDetalle] = useState('');
-  const [compraPrecio, setCompraPrecio] = useState<number | string>('');
+  const [compraPrecio, setCompraPrecio] = useState<string>('');
 
   // 5. Bonificaciones
   const [bonFecha, setBonFecha] = useState(getTodayString());
   const [bonDetalle, setBonDetalle] = useState('');
-  const [bonMonto, setBonMonto] = useState<number | string>('');
+  const [bonMonto, setBonMonto] = useState<string>('');
 
-  // Load options on mount
+  // Evitar selección automática de Detalle; únicamente limpiar si una opción elegida dejó de existir
   useEffect(() => {
-    let mounted = true;
-    getOptions(token).then((opts) => {
-      if (mounted) {
-        setOptions(opts);
-        if (opts.inventario.length > 0) setInvDetalle(opts.inventario[0]);
-        if (opts.caja.length > 0) setCajaDetalle(opts.caja[0]);
-        if (opts.compra.length > 0) setCompraDetalle(opts.compra[0]);
-        setLoadingOptions(false);
-      }
-    });
-    return () => {
-      mounted = false;
-    };
-  }, [token]);
+    if (invDetalle && options.inventario.length > 0 && !options.inventario.includes(invDetalle)) {
+      setInvDetalle('');
+    }
+    if (cajaDetalle && options.caja.length > 0 && !options.caja.includes(cajaDetalle)) {
+      setCajaDetalle('');
+    }
+    if (compraDetalle && options.compra.length > 0 && !options.compra.includes(compraDetalle)) {
+      setCompraDetalle('');
+    }
+  }, [options, invDetalle, cajaDetalle, compraDetalle]);
 
-  // Calculations
-  const invTotal = (Number(invCantidad) || 0) * (Number(invPrecio) || 0);
+  // Cálculos automáticos
+  const invCantNum = toValidNumber(invCantidad);
+  const invPrecioNum = toValidNumber(invPrecio);
+  const invTotal =
+    (Number.isFinite(invCantNum) ? invCantNum : 0) *
+    (Number.isFinite(invPrecioNum) ? invPrecioNum : 0);
+
+  const cajaPrecioNum = toValidNumber(cajaPrecio);
+  const cajaTotal = Number.isFinite(cajaPrecioNum) ? cajaPrecioNum : 0;
+
+  const vencCantNum = toValidNumber(vencCantidad);
+  const vencCompraNum = toValidNumber(vencPrecioCompra);
+  const vencVentaNum = toValidNumber(vencPrecioVenta);
   const vencPerdida =
-    ((Number(vencPrecioCompra) || 0) - (Number(vencPrecioVenta) || 0)) *
-    (Number(vencCantidad) || 0);
+    ((Number.isFinite(vencCompraNum) ? vencCompraNum : 0) -
+      (Number.isFinite(vencVentaNum) ? vencVentaNum : 0)) *
+    (Number.isFinite(vencCantNum) ? vencCantNum : 0);
 
-  // Submit Handlers
+  const compraPrecioNum = toValidNumber(compraPrecio);
+  const compraTotal = Number.isFinite(compraPrecioNum) ? compraPrecioNum : 0;
+
+  const bonMontoNum = toValidNumber(bonMonto);
+  const bonTotal = Number.isFinite(bonMontoNum) ? bonMontoNum : 0;
+
+  const isInvFormValid =
+    Boolean(parseCalendarDate(invFecha)) &&
+    invProducto.trim().length > 0 &&
+    invDetalle.trim().length > 0 &&
+    Number.isFinite(invCantNum) &&
+    invCantNum > 0 &&
+    Number.isFinite(invPrecioNum) &&
+    invPrecioNum > 0;
+
+  const isCajaFormValid =
+    Boolean(parseCalendarDate(cajaFecha)) &&
+    cajaProducto.trim().length > 0 &&
+    cajaDetalle.trim().length > 0 &&
+    Number.isFinite(cajaPrecioNum) &&
+    cajaPrecioNum > 0;
+
+  const isCompraFormValid =
+    Boolean(parseCalendarDate(compraFecha)) &&
+    compraProducto.trim().length > 0 &&
+    compraDetalle.trim().length > 0 &&
+    Number.isFinite(compraPrecioNum) &&
+    compraPrecioNum > 0;
+
+  const handleOpenModule = (moduleId: RegisterFormType) => {
+    setActiveForm(moduleId);
+    setLastSaved(null);
+    setWriteStatus('idle');
+    setWriteMessage(null);
+    pendingVerifyRef.current = null;
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  };
+
+  const handleBackToSelector = () => {
+    setActiveForm(null);
+    setLastSaved(null);
+    setWriteStatus('idle');
+    setWriteMessage(null);
+    pendingVerifyRef.current = null;
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  };
+
+  const executeVerifiedAdd = async (params: {
+    hoja: string;
+    mod: GeneralSyncModule;
+    expectedFechaISO: string;
+    expectedProducto: string;
+    expectedDetalle?: string;
+    expectedMonto: number;
+    formLabel: string;
+    summary: string;
+    successMessage: string;
+    onSuccessReset: () => void;
+    sendRequest: () => Promise<{ success: boolean; error?: string; timedOut?: boolean; ambiguousWrite?: boolean }>;
+  }) => {
+    if (submitting || verifyingWrite || writeStatus === 'pending_confirmation') return;
+
+    setSubmitting(true);
+    setLastSaved(null);
+    setWriteStatus('saving');
+    setWriteMessage(null);
+    pendingVerifyRef.current = null;
+
+    const handleConfirmedSuccess = (toastMsg: string) => {
+      setWriteStatus('saved');
+      setWriteMessage(null);
+      pendingVerifyRef.current = null;
+      onSuccessToast(toastMsg);
+      setLastSaved({ form: params.formLabel, detail: params.summary });
+      params.onSuccessReset();
+      onDataChanged?.(params.mod);
+    };
+
+    const runVerification = async () => {
+      setVerifyingWrite(true);
+      try {
+        const verification = await verifyGeneralWriteOutcome({
+          token,
+          hoja: params.hoja,
+          mode: 'create',
+          expectedFechaISO: params.expectedFechaISO,
+          expectedProducto: params.expectedProducto,
+          expectedDetalle: params.expectedDetalle,
+          expectedMonto: params.expectedMonto,
+        });
+        if (verification.status === 'persisted') {
+          handleConfirmedSuccess(`${params.successMessage} (confirmado en Google Sheets).`);
+          return;
+        }
+        if (verification.status === 'not_persisted') {
+          setWriteStatus('error');
+          setWriteMessage(
+            'El registro no se guardó en Google Sheets. Puede enviarlo nuevamente de forma segura.'
+          );
+          pendingVerifyRef.current = null;
+          onErrorToast('El registro no se completó; puede intentarlo nuevamente.');
+          return;
+        }
+        setWriteStatus('pending_confirmation');
+        setWriteMessage(
+          'Aún no se pudo confirmar con el servidor. Pulse «Verificar estado» antes de reenviar para evitar registros duplicados.'
+        );
+      } finally {
+        setVerifyingWrite(false);
+      }
+    };
+
+    try {
+      const res = await params.sendRequest();
+      if (res.success === true) {
+        handleConfirmedSuccess(params.successMessage);
+      } else if (isAmbiguousWriteResponse(res)) {
+        setWriteStatus('pending_confirmation');
+        setWriteMessage(
+          'La respuesta tardó más de lo esperado. Verificando si ya se guardó en Google Sheets...'
+        );
+        pendingVerifyRef.current = runVerification;
+        await runVerification();
+      } else if (res.error?.includes('Sesión') || res.error?.includes('token')) {
+        setWriteStatus('idle');
+        onSessionExpired();
+      } else {
+        const msg = res.error || 'No se pudo guardar el registro.';
+        setWriteStatus('error');
+        setWriteMessage(msg);
+        onErrorToast(msg);
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Error al guardar';
+      setWriteStatus('error');
+      setWriteMessage(msg);
+      onErrorToast(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // Submit Handlers (exclusivamente modo CREAR)
   const handleInventorySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting || writeStatus === 'pending_confirmation') return;
+    if (!parseCalendarDate(invFecha)) {
+      onErrorToast('Ingrese una fecha calendario válida.');
+      return;
+    }
     if (!invProducto.trim()) {
-      onErrorToast('Por favor ingrese el nombre del producto.');
+      onErrorToast('Por favor ingrese el producto retirado.');
       return;
     }
     if (!invDetalle) {
       onErrorToast('Por favor seleccione un detalle.');
       return;
     }
-    if (!invPrecio || Number(invPrecio) <= 0) {
-      onErrorToast('Por favor ingrese un precio válido.');
+    const cantidad = toValidNumber(invCantidad);
+    if (!Number.isFinite(cantidad) || cantidad <= 0) {
+      onErrorToast('Ingrese una cantidad retirada mayor a 0.');
+      return;
+    }
+    const precio = toValidNumber(invPrecio);
+    if (!Number.isFinite(precio) || precio <= 0) {
+      onErrorToast('Ingrese un precio unitario válido.');
       return;
     }
 
-    setSubmitting(true);
-    setLastSaved(null);
-    try {
-      const res = await addInventory(token, {
-        fecha: invFecha,
-        producto: invProducto,
-        detalle: invDetalle,
-        cantidad: Number(invCantidad) || 1,
-        precio: Number(invPrecio),
-      });
-
-      if (res.success) {
-        onSuccessToast('Retiro de inventario guardado correctamente en Google Sheets.');
-        setLastSaved({
-          form: 'Retiro de inventario',
-          detail: `${invProducto} (${invCantidad} u. a Bs ${Number(invPrecio).toFixed(2)}) = Bs ${invTotal.toFixed(2)}`,
-        });
+    const total = Math.round(cantidad * precio * 100) / 100;
+    const summary = `${invProducto.trim()} (${cantidad} u. × ${formatBs(precio)}) = ${formatBs(cantidad * precio)}`;
+    await executeVerifiedAdd({
+      hoja: 'Retiro de inventario',
+      mod: 'retiro_inventario',
+      expectedFechaISO: invFecha,
+      expectedProducto: invProducto,
+      expectedDetalle: invDetalle,
+      expectedMonto: total,
+      formLabel: 'Retiro de inventario',
+      summary,
+      successMessage: 'Retiro de inventario registrado correctamente.',
+      onSuccessReset: () => {
         setInvProducto('');
+        setInvDetalle('');
         setInvPrecio('');
-        setInvCantidad(1);
-      } else {
-        if (res.error?.includes('Sesión') || res.error?.includes('token')) {
-          onSessionExpired();
-        } else {
-          onErrorToast(res.error || 'No se pudo guardar el registro.');
-        }
-      }
-    } catch (err: unknown) {
-      onErrorToast(err instanceof Error ? err.message : 'Error al guardar');
-    } finally {
-      setSubmitting(false);
-    }
+        setInvCantidad('1');
+      },
+      sendRequest: () =>
+        addInventory(token, {
+          fecha: invFecha,
+          producto: invProducto,
+          detalle: invDetalle,
+          cantidad,
+          precio,
+        }),
+    });
   };
 
   const handleCajaSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting || writeStatus === 'pending_confirmation') return;
+    if (!parseCalendarDate(cajaFecha)) {
+      onErrorToast('Ingrese una fecha calendario válida.');
+      return;
+    }
     if (!cajaProducto.trim()) {
       onErrorToast('Por favor ingrese el producto o concepto.');
       return;
@@ -169,105 +376,103 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
       onErrorToast('Por favor seleccione un detalle.');
       return;
     }
-    if (!cajaPrecio || Number(cajaPrecio) <= 0) {
-      onErrorToast('Por favor ingrese el precio/monto.');
+    const precio = toValidNumber(cajaPrecio);
+    if (!Number.isFinite(precio) || precio <= 0) {
+      onErrorToast('Ingrese un monto válido.');
       return;
     }
 
-    setSubmitting(true);
-    setLastSaved(null);
-    try {
-      const res = await addCashExpense(token, {
-        fecha: cajaFecha,
-        producto: cajaProducto,
-        detalle: cajaDetalle,
-        precio: Number(cajaPrecio),
-      });
-
-      if (res.success) {
-        onSuccessToast('Gasto Efectivo y Banco guardado correctamente.');
-        setLastSaved({
-          form: 'Gastos Efectivo y Banco',
-          detail: `${cajaProducto} - Bs ${Number(cajaPrecio).toFixed(2)} [${cajaDetalle}]`,
-        });
+    const summary = `${cajaProducto.trim()} — ${formatBs(precio)} (${cajaDetalle})`;
+    await executeVerifiedAdd({
+      hoja: 'Gastos de Caja y Banco',
+      mod: 'gastos_caja_banco',
+      expectedFechaISO: cajaFecha,
+      expectedProducto: cajaProducto,
+      expectedDetalle: cajaDetalle,
+      expectedMonto: precio,
+      formLabel: 'Efectivo y Banco',
+      summary,
+      successMessage: 'Gasto en Efectivo y Banco registrado correctamente.',
+      onSuccessReset: () => {
         setCajaProducto('');
+        setCajaDetalle('');
         setCajaPrecio('');
-      } else {
-        if (res.error?.includes('Sesión') || res.error?.includes('token')) {
-          onSessionExpired();
-        } else {
-          onErrorToast(res.error || 'No se pudo guardar el registro.');
-        }
-      }
-    } catch (err: unknown) {
-      onErrorToast(err instanceof Error ? err.message : 'Error al guardar');
-    } finally {
-      setSubmitting(false);
-    }
+      },
+      sendRequest: () =>
+        addCashExpense(token, {
+          fecha: cajaFecha,
+          producto: cajaProducto,
+          detalle: cajaDetalle,
+          precio,
+        }),
+    });
   };
 
   const handleVencidosSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting || writeStatus === 'pending_confirmation') return;
+    if (!parseCalendarDate(vencFecha)) {
+      onErrorToast('Ingrese una fecha calendario válida.');
+      return;
+    }
     if (!vencProducto.trim()) {
       onErrorToast('Por favor ingrese el producto vencido.');
       return;
     }
 
-    const cant = Number(vencCantidad);
-    if (isNaN(cant) || cant <= 0) {
-      onErrorToast('La cantidad debe ser un número mayor a 0 (ej. 0.25, 0.5, 1.5).');
+    const cant = toValidNumber(vencCantidad);
+    if (!Number.isFinite(cant) || cant <= 0) {
+      onErrorToast('La cantidad debe ser mayor a 0.');
       return;
     }
 
-    const pCompra = Number(vencPrecioCompra);
-    if (isNaN(pCompra) || pCompra <= 0) {
-      onErrorToast('El precio de compra debe ser un número mayor a 0 (ej. 3.50, 10.25).');
+    const pCompra = toValidNumber(vencPrecioCompra);
+    if (!Number.isFinite(pCompra) || pCompra <= 0) {
+      onErrorToast('El precio de compra debe ser mayor a 0.');
       return;
     }
 
-    const pVenta = vencPrecioVenta === '' || vencPrecioVenta === null ? 0 : Number(vencPrecioVenta);
-    if (isNaN(pVenta) || pVenta < 0) {
+    const pVenta = vencPrecioVenta.trim() === '' ? 0 : toValidNumber(vencPrecioVenta);
+    if (!Number.isFinite(pVenta) || pVenta < 0) {
       onErrorToast('El precio de venta no puede ser negativo.');
       return;
     }
 
-    setSubmitting(true);
-    setLastSaved(null);
-    try {
-      const res = await addExpired(token, {
-        fecha: vencFecha,
-        producto: vencProducto,
-        cantidad: cant,
-        precioCompra: pCompra,
-        precioVenta: pVenta,
-      });
-
-      if (res.success) {
-        onSuccessToast('Producto vencido registrado correctamente.');
-        setLastSaved({
-          form: 'Vencidos',
-          detail: `${vencProducto} (${cant} u.) - Pérdida: Bs ${vencPerdida.toFixed(2)}`,
-        });
+    const perdida = Math.round((pCompra - pVenta) * cant * 100) / 100;
+    const summary = `${vencProducto.trim()} (${cant} u.) — Pérdida: ${formatBs(perdida)}`;
+    await executeVerifiedAdd({
+      hoja: 'Vencidos',
+      mod: 'vencidos',
+      expectedFechaISO: vencFecha,
+      expectedProducto: vencProducto,
+      expectedMonto: perdida,
+      formLabel: 'Vencidos',
+      summary,
+      successMessage: 'Producto vencido registrado correctamente.',
+      onSuccessReset: () => {
         setVencProducto('');
-        setVencCantidad(1);
+        setVencCantidad('1');
         setVencPrecioCompra('');
-        setVencPrecioVenta(0);
-      } else {
-        if (res.error?.includes('Sesión') || res.error?.includes('token')) {
-          onSessionExpired();
-        } else {
-          onErrorToast(res.error || 'No se pudo guardar el registro.');
-        }
-      }
-    } catch (err: unknown) {
-      onErrorToast(err instanceof Error ? err.message : 'Error al guardar');
-    } finally {
-      setSubmitting(false);
-    }
+        setVencPrecioVenta('0');
+      },
+      sendRequest: () =>
+        addExpired(token, {
+          fecha: vencFecha,
+          producto: vencProducto,
+          cantidad: cant,
+          precioCompra: pCompra,
+          precioVenta: pVenta,
+        }),
+    });
   };
 
   const handleCompraSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting || writeStatus === 'pending_confirmation') return;
+    if (!parseCalendarDate(compraFecha)) {
+      onErrorToast('Ingrese una fecha calendario válida.');
+      return;
+    }
     if (!compraProducto.trim()) {
       onErrorToast('Por favor ingrese el producto o descripción.');
       return;
@@ -276,302 +481,228 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
       onErrorToast('Por favor seleccione el detalle.');
       return;
     }
-    if (!compraPrecio || Number(compraPrecio) <= 0) {
-      onErrorToast('Por favor ingrese el precio.');
+    const precio = toValidNumber(compraPrecio);
+    if (!Number.isFinite(precio) || precio <= 0) {
+      onErrorToast('Ingrese un monto válido.');
       return;
     }
 
-    setSubmitting(true);
-    setLastSaved(null);
-    try {
-      const res = await addPurchase(token, {
-        fecha: compraFecha,
-        producto: compraProducto,
-        detalle: compraDetalle,
-        precio: Number(compraPrecio),
-      });
-
-      if (res.success) {
-        onSuccessToast('Compra / Construcción guardada correctamente.');
-        setLastSaved({
-          form: 'Compra / Construcción',
-          detail: `${compraProducto} - Bs ${Number(compraPrecio).toFixed(2)} [${compraDetalle}]`,
-        });
+    const summary = `${compraProducto.trim()} — ${formatBs(precio)} (${compraDetalle})`;
+    await executeVerifiedAdd({
+      hoja: 'Compra bienes y Construccion',
+      mod: 'compra_bienes_construccion',
+      expectedFechaISO: compraFecha,
+      expectedProducto: compraProducto,
+      expectedDetalle: compraDetalle,
+      expectedMonto: precio,
+      formLabel: 'Compra y Construcción',
+      summary,
+      successMessage: 'Compra y Construcción registrada correctamente.',
+      onSuccessReset: () => {
         setCompraProducto('');
+        setCompraDetalle('');
         setCompraPrecio('');
-      } else {
-        if (res.error?.includes('Sesión') || res.error?.includes('token')) {
-          onSessionExpired();
-        } else {
-          onErrorToast(res.error || 'No se pudo guardar el registro.');
-        }
-      }
-    } catch (err: unknown) {
-      onErrorToast(err instanceof Error ? err.message : 'Error al guardar');
-    } finally {
-      setSubmitting(false);
-    }
+      },
+      sendRequest: () =>
+        addPurchase(token, {
+          fecha: compraFecha,
+          producto: compraProducto,
+          detalle: compraDetalle,
+          precio,
+        }),
+    });
   };
 
   const handleBonificacionesSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting || writeStatus === 'pending_confirmation') return;
+    if (!parseCalendarDate(bonFecha)) {
+      onErrorToast('Ingrese una fecha calendario válida.');
+      return;
+    }
     if (!bonDetalle.trim()) {
       onErrorToast('Por favor ingrese la descripción de la bonificación.');
       return;
     }
-    if (!bonMonto || Number(bonMonto) <= 0) {
-      onErrorToast('Por favor ingrese un monto válido.');
+    const monto = toValidNumber(bonMonto);
+    if (!Number.isFinite(monto) || monto <= 0) {
+      onErrorToast('Ingrese un monto válido.');
       return;
     }
 
-    setSubmitting(true);
-    setLastSaved(null);
-    try {
-      const res = await addBonus(token, {
-        fecha: bonFecha,
-        detalle: bonDetalle,
-        monto: Number(bonMonto),
-      });
-
-      if (res.success) {
-        onSuccessToast('Bonificación guardada correctamente.');
-        setLastSaved({
-          form: 'Bonificaciones',
-          detail: `${bonDetalle} - Bs ${Number(bonMonto).toFixed(2)}`,
-        });
+    const summary = `${bonDetalle.trim()} — ${formatBs(monto)}`;
+    await executeVerifiedAdd({
+      hoja: 'Bonificaciones',
+      mod: 'bonificaciones',
+      expectedFechaISO: bonFecha,
+      expectedProducto: bonDetalle,
+      expectedMonto: monto,
+      formLabel: 'Bonificaciones',
+      summary,
+      successMessage: 'Bonificación registrada correctamente.',
+      onSuccessReset: () => {
         setBonDetalle('');
         setBonMonto('');
-      } else {
-        if (res.error?.includes('Sesión') || res.error?.includes('token')) {
-          onSessionExpired();
-        } else {
-          onErrorToast(res.error || 'No se pudo guardar el registro.');
-        }
-      }
-    } catch (err: unknown) {
-      onErrorToast(err instanceof Error ? err.message : 'Error al guardar');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const formButtons: {
-    id: RegisterFormType;
-    label: string;
-    description: string;
-    icon: React.ComponentType<{ className?: string }>;
-  }[] = [
-    {
-      id: 'inventario',
-      label: 'Inventario',
-      description: 'Retiros de productos e insumos',
-      icon: PackageMinus,
-    },
-    {
-      id: 'caja_banco',
-      label: 'Efectivo y Banco',
-      description: 'Gastos operativos y pagos',
-      icon: Wallet,
-    },
-    {
-      id: 'vencidos',
-      label: 'Vencidos',
-      description: 'Productos vencidos o mermas',
-      icon: CalendarX,
-    },
-    {
-      id: 'compra',
-      label: 'Compra de bienes y Construcción',
-      description: 'Equipamiento y mejoras de tienda',
-      icon: Hammer,
-    },
-    {
-      id: 'bonificaciones',
-      label: 'Bonificaciones',
-      description: 'Ingresos adicionales sin categoría',
-      icon: Sparkles,
-    },
-  ];
-
-  const selectedModule = formButtons.find((b) => b.id === activeForm) || null;
-  const SelectedIcon = selectedModule?.icon;
-
-  const handleSelectModule = (moduleId: RegisterFormType) => {
-    setActiveForm(moduleId);
-    setLastSaved(null);
-    requestAnimationFrame(() => {
-      if (formContainerRef.current) {
-        const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        formContainerRef.current.scrollIntoView({
-          behavior: prefersReduced ? 'auto' : 'smooth',
-          block: 'nearest',
-        });
-      }
+      },
+      sendRequest: () =>
+        addBonus(token, {
+          fecha: bonFecha,
+          detalle: bonDetalle,
+          monto,
+        }),
     });
   };
 
-  return (
-    <div className="max-w-3xl mx-auto px-4 py-5 sm:py-7 space-y-6">
-      {/* Screen Header */}
-      <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200/90 shadow-xs">
-        <div className="flex items-center gap-3.5">
-          <div className="h-12 w-12 rounded-2xl bg-wine-700 text-white flex items-center justify-center shadow-md shadow-wine-700/20 shrink-0">
-            <FilePlus2 className="h-6 w-6" />
-          </div>
-          <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl font-black tracking-tight text-slate-900">
-              REGISTRAR GASTOS
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-              Seleccione el módulo correspondiente para registrar una operación
-            </p>
-          </div>
+  // PANTALLA INICIAL: SELECTOR DE MÓDULOS SIN TARJETA EXTERIOR NI DESCRIPCIONES
+  if (!activeForm) {
+    return (
+      <div className="max-w-3xl mx-auto px-3.5 sm:px-6 py-4 sm:py-7 space-y-4">
+        <div className="px-0.5">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+            Registrar gasto
+          </h1>
         </div>
 
-        {/* Visual Module Selector Grid */}
         <div
-          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 mt-5"
-          role="radiogroup"
+          className="grid grid-cols-2 lg:grid-cols-6 gap-2.5 sm:gap-3.5"
+          role="list"
           aria-label="Módulos de registro"
         >
-          {formButtons.map((btn, index) => {
-            const Icon = btn.icon;
-            const isSelected = activeForm === btn.id;
-            const spanClasses =
+          {GENERAL_MODULES_META.map((mod, index) => {
+            const Icon = mod.icon;
+            const spanClass =
               index < 3
                 ? 'lg:col-span-2'
                 : index === 3
-                ? 'lg:col-span-3'
-                : 'sm:col-span-2 lg:col-span-3';
+                  ? 'lg:col-span-3'
+                  : 'col-span-2 lg:col-span-3';
 
             return (
               <button
-                key={btn.id}
+                key={mod.formId}
+                id={`form-btn-${mod.formId}`}
                 type="button"
-                id={`form-btn-${btn.id}`}
-                role="radio"
-                aria-checked={isSelected}
-                onClick={() => handleSelectModule(btn.id)}
-                className={`group flex items-center gap-3.5 p-4 rounded-2xl border text-left transition-all duration-150 touch-manipulation active:scale-[0.99] cursor-pointer min-h-[72px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wine-700 focus-visible:ring-offset-2 ${spanClasses} ${
-                  isSelected
-                    ? 'bg-wine-700 border-wine-700 text-white shadow-lg shadow-wine-700/25'
-                    : 'bg-white border-slate-200 text-slate-900 hover:border-wine-300 hover:bg-wine-50/40 shadow-2xs'
-                }`}
+                onClick={() => handleOpenModule(mod.formId)}
+                className={`group bg-white hover:bg-slate-50/90 active:scale-[0.99] border border-slate-200/90 hover:border-slate-300 rounded-2xl p-3.5 sm:p-4 shadow-2xs text-left transition flex items-center gap-3 min-h-[76px] sm:min-h-[82px] cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/30 ${spanClass}`}
               >
                 <div
-                  className={`h-11 w-11 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
-                    isSelected
-                      ? 'bg-white/20 text-white'
-                      : 'bg-slate-100 text-slate-700 group-hover:bg-wine-100 group-hover:text-wine-700'
-                  }`}
+                  className={`h-10 w-10 sm:h-11 sm:w-11 rounded-xl flex items-center justify-center shrink-0 ${mod.iconContainerClass}`}
                 >
                   <Icon className="h-5 w-5" />
                 </div>
 
-                <div className="flex-1 min-w-0">
-                  <span
-                    className={`block text-sm sm:text-base font-bold leading-snug ${
-                      isSelected ? 'text-white' : 'text-slate-900'
-                    }`}
-                  >
-                    {btn.label}
-                  </span>
-                  <span
-                    className={`block text-xs mt-0.5 leading-snug ${
-                      isSelected ? 'text-wine-100' : 'text-slate-500'
-                    }`}
-                  >
-                    {btn.description}
-                  </span>
-                </div>
+                <span className="flex-1 min-w-0 text-xs sm:text-sm font-semibold text-slate-900 leading-snug">
+                  {mod.label}
+                </span>
 
-                <div className="shrink-0">
-                  {isSelected ? (
-                    <CheckCircle2 className="h-5 w-5 text-white" />
-                  ) : (
-                    <ChevronRight className="h-5 w-5 text-slate-300 group-hover:text-wine-700 transition-colors" />
-                  )}
-                </div>
+                <ChevronRight className="h-4 w-4 text-slate-300 group-hover:text-slate-500 shrink-0 transition-colors hidden sm:block" />
               </button>
             );
           })}
         </div>
       </div>
+    );
+  }
 
-      {/* Confirmation of last saved record */}
-      {lastSaved && (
-        <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 flex items-start gap-3 shadow-xs animate-in fade-in">
-          <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />
-          <div className="flex-1 min-w-0">
-            <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">
-              Guardado correctamente en Google Sheets
-            </p>
-            <p className="text-sm font-semibold text-emerald-950 mt-0.5">{lastSaved.detail}</p>
+  // PANTALLA INDEPENDIENTE DEL FORMULARIO SELECCIONADO
+  const selectedMeta = getModuleMetaByFormId(activeForm);
+  const SelectedIcon = selectedMeta.icon;
+
+  return (
+    <div className="max-w-2xl mx-auto px-3.5 sm:px-6 py-3 sm:py-6 space-y-3.5">
+      {/* Cabecera independiente con botón volver */}
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={handleBackToSelector}
+          className="h-10 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-700 text-xs sm:text-sm font-semibold shadow-2xs flex items-center gap-1.5 shrink-0 transition cursor-pointer"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          <span>Volver</span>
+        </button>
+
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div
+            className={`h-9 w-9 rounded-xl flex items-center justify-center shrink-0 ${selectedMeta.iconContainerClass}`}
+          >
+            <SelectedIcon className="h-4 w-4" />
           </div>
+          <h1 className="text-base sm:text-lg font-bold text-slate-900 truncate">
+            {selectedMeta.label}
+          </h1>
+        </div>
+      </div>
+
+      {/* Estado de escritura / confirmación pendiente */}
+      {writeStatus !== 'idle' && writeStatus !== 'saved' && (
+        <WriteStatusNotice
+          status={writeStatus}
+          message={writeMessage}
+          verifying={verifyingWrite}
+          onVerify={
+            pendingVerifyRef.current ? () => void pendingVerifyRef.current?.() : undefined
+          }
+        />
+      )}
+
+      {/* Confirmación compacta del último registro */}
+      {lastSaved && (
+        <div className="px-3.5 py-2.5 rounded-xl bg-[#EAF5EE] border border-[#CFE8D7] text-[#21633E] flex items-center gap-2.5 text-xs sm:text-sm">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <span className="font-medium truncate">
+            <strong className="font-semibold">Registrado:</strong> {lastSaved.detail}
+          </span>
         </div>
       )}
 
-      {/* ACTIVE FORM CONTAINER - Only rendered after a module is selected */}
-      {activeForm && selectedModule && (
-        <div
-          ref={formContainerRef}
-          className="bg-white rounded-3xl p-5 sm:p-7 shadow-xl border border-slate-200/80"
-        >
-          {/* Form Header */}
-          <div className="pb-4 mb-5 border-b border-slate-100 flex items-center gap-3">
-            {SelectedIcon && (
-              <div className="h-10 w-10 rounded-xl bg-wine-50 text-wine-700 flex items-center justify-center shrink-0">
-                <SelectedIcon className="h-5 w-5" />
-              </div>
-            )}
-            <div className="min-w-0">
-              <h2 className="text-lg sm:text-xl font-black text-slate-900">
-                {selectedModule.label}
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Los datos se sincronizarán directamente con Google Sheets
-              </p>
-            </div>
-          </div>
-
+      {/* Tarjeta única del formulario */}
+      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 sm:p-6">
         {/* 1. RETIRO DE INVENTARIO */}
         {activeForm === 'inventario' && (
           <form onSubmit={handleInventorySubmit} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-2 text-xs text-slate-600 flex items-center gap-2">
+              <Info className="h-4 w-4 text-emerald-700 shrink-0" />
+              <span>
+                Registra salidas o consumos internos de mercadería (no modifica el stock de inventario).
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1.5">
-                  <Calendar className="h-3.5 w-3.5 text-slate-400" /> Fecha
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5 flex items-center gap-1.5">
+                  <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                  <span>Fecha</span>
                 </label>
                 <input
                   type="date"
                   value={invFecha}
                   onChange={(e) => setInvFecha(e.target.value)}
                   required
-                  className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-800 focus:bg-white focus:border-wine-700 focus:outline-none"
+                  className={INPUT_BASE_CLASS}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Cantidad
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Cantidad retirada
                 </label>
                 <input
-                  type="number"
-                  inputMode="numeric"
-                  min="0.01"
-                  step="any"
+                  type="text"
+                  inputMode="decimal"
                   value={invCantidad}
-                  onChange={(e) => setInvCantidad(e.target.value)}
+                  onChange={(e) => setInvCantidad(sanitizeTypingNumeric(e.target.value))}
+                  onPaste={(e) => handleNumericPaste(e, setInvCantidad)}
+                  onBlur={() => setInvCantidad((v) => normalizeOnBlur(v) || '1')}
                   placeholder="1"
                   required
-                  className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-semibold text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none"
+                  className={`${INPUT_BASE_CLASS} tabular-nums`}
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Producto
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Producto retirado
               </label>
               <input
                 type="text"
@@ -579,104 +710,121 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
                 onChange={(e) => setInvProducto(e.target.value)}
                 placeholder="Ej. Detergente, Marcador, Cuaderno..."
                 required
-                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none placeholder:text-slate-400"
+                className={INPUT_BASE_CLASS}
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Detalle / Categoría
-              </label>
-              <select
-                value={invDetalle}
-                onChange={(e) => setInvDetalle(e.target.value)}
-                required
-                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-800 focus:bg-white focus:border-wine-700 focus:outline-none"
-              >
-                {options.inventario.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Precio Unitario (Bs)
-              </label>
-              <div className="relative">
-                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400">
-                  Bs
-                </span>
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  min="0"
-                  step="any"
-                  value={invPrecio}
-                  onChange={(e) => setInvPrecio(e.target.value)}
-                  placeholder="0.00"
-                  required
-                  className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 pl-10 pr-3.5 text-base font-bold text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none"
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Detalle
+                </label>
+                <CustomSelect
+                  value={invDetalle}
+                  onChange={setInvDetalle}
+                  options={options.inventario}
+                  placeholder="Seleccionar detalle..."
+                  size="lg"
+                  ariaLabel="Detalle"
+                  sheetTitle="Seleccionar detalle"
                 />
               </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Precio unitario
+                </label>
+                <div className="relative">
+                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 pointer-events-none">
+                    Bs
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={invPrecio}
+                    onChange={(e) => setInvPrecio(sanitizeTypingNumeric(e.target.value))}
+                    onPaste={(e) => handleNumericPaste(e, setInvPrecio)}
+                    onBlur={() => setInvPrecio((v) => normalizeOnBlur(v))}
+                    placeholder="0.00"
+                    required
+                    className={`${INPUT_BASE_CLASS} pl-9 font-semibold tabular-nums`}
+                  />
+                </div>
+              </div>
             </div>
 
-            {/* Total display automatically calculated: Cantidad * Precio */}
-            <div className="p-3.5 rounded-2xl bg-wine-50/80 border border-wine-200/80 flex items-center justify-between">
+            {/* Bloque neutro de total automático */}
+            <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 flex items-center justify-between gap-3">
               <div>
-                <span className="text-xs font-bold text-wine-800 uppercase tracking-wide">
-                  Total Calculado
+                <span className="text-xs font-semibold text-slate-700 block">
+                  Total del retiro
                 </span>
-                <p className="text-[11px] text-wine-700">
-                  {invCantidad || 0} × Bs {Number(invPrecio || 0).toFixed(2)}
-                </p>
+                <span className="text-[11px] text-slate-500 tabular-nums">
+                  {Number.isFinite(invCantNum) ? invCantNum : 0} × {formatBs(Number.isFinite(invPrecioNum) ? invPrecioNum : 0)}
+                </span>
               </div>
-              <div className="text-xl sm:text-2xl font-black text-wine-900 font-mono">
-                Bs {invTotal.toFixed(2)}
-              </div>
+              <span className="text-lg font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                {formatBs(invTotal)}
+              </span>
             </div>
 
             <button
               id="submit-retiro-btn"
               type="submit"
-              disabled={submitting}
-              className="w-full h-14 rounded-2xl bg-wine-700 hover:bg-wine-600 active:bg-wine-800 text-white font-bold text-base shadow-lg shadow-wine-700/25 transition flex items-center justify-center gap-2 active:scale-[0.99] touch-manipulation cursor-pointer disabled:opacity-75"
+              disabled={submitting || verifyingWrite || writeStatus === 'pending_confirmation' || !isInvFormValid}
+              className="w-full h-12 rounded-xl bg-[#E5F5EC] hover:bg-[#D5EEDF] active:bg-[#C6E8D4] border border-[#92CEAC] text-[#1B5E39] font-bold text-sm transition flex items-center justify-center gap-2 cursor-pointer touch-manipulation disabled:opacity-55 disabled:cursor-not-allowed"
             >
               {submitting ? (
                 <>
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                  <span>Guardando en Google Sheets...</span>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Registrando...</span>
                 </>
               ) : (
                 <>
-                  <span>Guardar Retiro de Inventario</span>
-                  <ArrowRight className="h-5 w-5" />
+                  <Check className="h-4 w-4" />
+                  <span>Registrar retiro</span>
                 </>
               )}
             </button>
           </form>
         )}
 
-        {/* 2. GASTOS DE CAJA & BANCO */}
+        {/* 2. EFECTIVO Y BANCO */}
         {activeForm === 'caja_banco' && (
           <form onSubmit={handleCajaSubmit} className="space-y-4">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1.5">
-                <Calendar className="h-3.5 w-3.5 text-slate-400" /> Fecha
-              </label>
-              <input
-                type="date"
-                value={cajaFecha}
-                onChange={(e) => setCajaFecha(e.target.value)}
-                required
-                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-800 focus:bg-white focus:border-wine-700 focus:outline-none"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5 flex items-center gap-1.5">
+                  <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                  <span>Fecha</span>
+                </label>
+                <input
+                  type="date"
+                  value={cajaFecha}
+                  onChange={(e) => setCajaFecha(e.target.value)}
+                  required
+                  className={INPUT_BASE_CLASS}
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Detalle
+                </label>
+                <CustomSelect
+                  value={cajaDetalle}
+                  onChange={setCajaDetalle}
+                  options={options.caja}
+                  placeholder="Seleccionar detalle..."
+                  size="lg"
+                  ariaLabel="Detalle"
+                  sheetTitle="Seleccionar detalle"
+                />
+              </div>
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Producto / Concepto
               </label>
               <input
@@ -685,65 +833,54 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
                 onChange={(e) => setCajaProducto(e.target.value)}
                 placeholder="Ej. Pago de luz, Flete de mercadería..."
                 required
-                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none placeholder:text-slate-400"
+                className={INPUT_BASE_CLASS}
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Detalle
-              </label>
-              <select
-                value={cajaDetalle}
-                onChange={(e) => setCajaDetalle(e.target.value)}
-                required
-                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-800 focus:bg-white focus:border-wine-700 focus:outline-none"
-              >
-                {options.caja.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Precio / Monto (Bs)
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Monto
               </label>
               <div className="relative">
-                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400">
+                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 pointer-events-none">
                   Bs
                 </span>
                 <input
-                  type="number"
+                  type="text"
                   inputMode="decimal"
-                  min="0"
-                  step="any"
                   value={cajaPrecio}
-                  onChange={(e) => setCajaPrecio(e.target.value)}
+                  onChange={(e) => setCajaPrecio(sanitizeTypingNumeric(e.target.value))}
+                  onPaste={(e) => handleNumericPaste(e, setCajaPrecio)}
+                  onBlur={() => setCajaPrecio((v) => normalizeOnBlur(v))}
                   placeholder="0.00"
                   required
-                  className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 pl-10 pr-3.5 text-base font-bold text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none"
+                  className={`${INPUT_BASE_CLASS} pl-9 font-semibold tabular-nums`}
                 />
               </div>
+            </div>
+
+            <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 flex items-center justify-between gap-3">
+              <span className="text-xs font-semibold text-slate-700">Total del gasto</span>
+              <span className="text-lg font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                {formatBs(cajaTotal)}
+              </span>
             </div>
 
             <button
               id="submit-caja-btn"
               type="submit"
-              disabled={submitting}
-              className="w-full h-14 rounded-2xl bg-wine-700 hover:bg-wine-600 active:bg-wine-800 text-white font-bold text-base shadow-lg shadow-wine-700/25 transition flex items-center justify-center gap-2 active:scale-[0.99] touch-manipulation cursor-pointer disabled:opacity-75"
+              disabled={submitting || verifyingWrite || writeStatus === 'pending_confirmation' || !isCajaFormValid}
+              className="w-full h-12 rounded-xl bg-[#E5F5EC] hover:bg-[#D5EEDF] active:bg-[#C6E8D4] border border-[#92CEAC] text-[#1B5E39] font-bold text-sm transition flex items-center justify-center gap-2 cursor-pointer touch-manipulation disabled:opacity-55 disabled:cursor-not-allowed"
             >
               {submitting ? (
                 <>
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                  <span>Guardando en Google Sheets...</span>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Registrando...</span>
                 </>
               ) : (
                 <>
-                  <span>Guardar Gastos Efectivo y Banco</span>
-                  <ArrowRight className="h-5 w-5" />
+                  <Check className="h-4 w-4" />
+                  <span>Registrar gasto</span>
                 </>
               )}
             </button>
@@ -753,40 +890,41 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
         {/* 3. VENCIDOS */}
         {activeForm === 'vencidos' && (
           <form onSubmit={handleVencidosSubmit} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1.5">
-                  <Calendar className="h-3.5 w-3.5 text-slate-400" /> Fecha
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5 flex items-center gap-1.5">
+                  <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                  <span>Fecha</span>
                 </label>
                 <input
                   type="date"
                   value={vencFecha}
                   onChange={(e) => setVencFecha(e.target.value)}
                   required
-                  className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-800 focus:bg-white focus:border-wine-700 focus:outline-none"
+                  className={INPUT_BASE_CLASS}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Cantidad (admite decimales ej. 0.25, 0.5, 1.5)
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Cantidad
                 </label>
                 <input
-                  type="number"
+                  type="text"
                   inputMode="decimal"
-                  step="any"
-                  min="0.0001"
                   value={vencCantidad}
-                  onChange={(e) => setVencCantidad(e.target.value)}
+                  onChange={(e) => setVencCantidad(sanitizeTypingNumeric(e.target.value))}
+                  onPaste={(e) => handleNumericPaste(e, setVencCantidad)}
+                  onBlur={() => setVencCantidad((v) => normalizeOnBlur(v) || '1')}
                   placeholder="Ej. 0.5, 1, 1.5"
                   required
-                  className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-semibold text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none"
+                  className={`${INPUT_BASE_CLASS} tabular-nums`}
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Producto
               </label>
               <input
@@ -795,109 +933,128 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
                 onChange={(e) => setVencProducto(e.target.value)}
                 placeholder="Ej. Leche 1L, Galletas, Tomate..."
                 required
-                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none placeholder:text-slate-400"
+                className={INPUT_BASE_CLASS}
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Precio de Compra (Bs)
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Precio de compra
                 </label>
                 <div className="relative">
-                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400">
+                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 pointer-events-none">
                     Bs
                   </span>
                   <input
-                    type="number"
+                    type="text"
                     inputMode="decimal"
-                    step="any"
-                    min="0.0001"
                     value={vencPrecioCompra}
-                    onChange={(e) => setVencPrecioCompra(e.target.value)}
+                    onChange={(e) => setVencPrecioCompra(sanitizeTypingNumeric(e.target.value))}
+                    onPaste={(e) => handleNumericPaste(e, setVencPrecioCompra)}
+                    onBlur={() => setVencPrecioCompra((v) => normalizeOnBlur(v))}
                     placeholder="0.00"
                     required
-                    className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 pl-10 pr-3.5 text-base font-bold text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none"
+                    className={`${INPUT_BASE_CLASS} pl-9 font-semibold tabular-nums`}
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Precio de Venta (Bs)
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Precio de venta
                 </label>
                 <div className="relative">
-                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400">
+                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 pointer-events-none">
                     Bs
                   </span>
                   <input
-                    type="number"
+                    type="text"
                     inputMode="decimal"
-                    step="any"
-                    min="0"
                     value={vencPrecioVenta}
-                    onChange={(e) => setVencPrecioVenta(e.target.value)}
+                    onChange={(e) => setVencPrecioVenta(sanitizeTypingNumeric(e.target.value))}
+                    onPaste={(e) => handleNumericPaste(e, setVencPrecioVenta)}
+                    onBlur={() => setVencPrecioVenta((v) => normalizeOnBlur(v) || '0')}
                     placeholder="0.00"
-                    className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 pl-10 pr-3.5 text-base font-bold text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none"
+                    className={`${INPUT_BASE_CLASS} pl-9 font-semibold tabular-nums`}
                   />
                 </div>
               </div>
             </div>
 
-            {/* Pérdida calculada automáticamente: (Precio compra - Precio venta) * Cantidad */}
-            <div className="p-3.5 rounded-2xl bg-amber-50/80 border border-amber-200/80 flex items-center justify-between">
+            <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 flex items-center justify-between gap-3">
               <div>
-                <span className="text-xs font-bold text-amber-800 uppercase tracking-wide">
-                  Pérdida Calculada
+                <span className="text-xs font-semibold text-slate-700 block">
+                  Pérdida calculada
                 </span>
-                <p className="text-[11px] text-amber-600">
-                  ({Number(vencPrecioCompra || 0).toFixed(2)} - {Number(vencPrecioVenta || 0).toFixed(2)}) × {vencCantidad || 0}
-                </p>
+                <span className="text-[11px] text-slate-500 tabular-nums">
+                  ({formatNumber(Number.isFinite(vencCompraNum) ? vencCompraNum : 0)} −{' '}
+                  {formatNumber(Number.isFinite(vencVentaNum) ? vencVentaNum : 0)}) ×{' '}
+                  {Number.isFinite(vencCantNum) ? vencCantNum : 0}
+                </span>
               </div>
-              <div className="text-xl sm:text-2xl font-black text-amber-900 font-mono">
-                Bs {vencPerdida.toFixed(2)}
-              </div>
+              <span className="text-lg font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                {formatBs(vencPerdida)}
+              </span>
             </div>
 
             <button
               id="submit-vencidos-btn"
               type="submit"
-              disabled={submitting}
-              className="w-full h-14 rounded-2xl bg-wine-700 hover:bg-wine-600 active:bg-wine-800 text-white font-bold text-base shadow-lg shadow-wine-700/25 transition flex items-center justify-center gap-2 active:scale-[0.99] touch-manipulation cursor-pointer disabled:opacity-75"
+              disabled={submitting || verifyingWrite || writeStatus === 'pending_confirmation'}
+              className="w-full h-12 rounded-xl bg-[#E5F5EC] hover:bg-[#D5EEDF] active:bg-[#C6E8D4] border border-[#92CEAC] text-[#1B5E39] font-bold text-sm transition flex items-center justify-center gap-2 cursor-pointer touch-manipulation disabled:opacity-60"
             >
               {submitting ? (
                 <>
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                  <span>Guardando en Google Sheets...</span>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Registrando...</span>
                 </>
               ) : (
                 <>
-                  <span>Registrar Vencido</span>
-                  <ArrowRight className="h-5 w-5" />
+                  <Check className="h-4 w-4" />
+                  <span>Registrar vencido</span>
                 </>
               )}
             </button>
           </form>
         )}
 
-        {/* 4. COMPRA / CONSTRUCCIÓN */}
+        {/* 4. COMPRA Y CONSTRUCCIÓN */}
         {activeForm === 'compra' && (
           <form onSubmit={handleCompraSubmit} className="space-y-4">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1.5">
-                <Calendar className="h-3.5 w-3.5 text-slate-400" /> Fecha
-              </label>
-              <input
-                type="date"
-                value={compraFecha}
-                onChange={(e) => setCompraFecha(e.target.value)}
-                required
-                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-800 focus:bg-white focus:border-wine-700 focus:outline-none"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5 flex items-center gap-1.5">
+                  <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                  <span>Fecha</span>
+                </label>
+                <input
+                  type="date"
+                  value={compraFecha}
+                  onChange={(e) => setCompraFecha(e.target.value)}
+                  required
+                  className={INPUT_BASE_CLASS}
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Detalle
+                </label>
+                <CustomSelect
+                  value={compraDetalle}
+                  onChange={setCompraDetalle}
+                  options={options.compra}
+                  placeholder="Seleccionar detalle..."
+                  size="lg"
+                  ariaLabel="Detalle"
+                  sheetTitle="Seleccionar detalle"
+                />
+              </div>
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Producto / Descripción
               </label>
               <input
@@ -906,65 +1063,54 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
                 onChange={(e) => setCompraProducto(e.target.value)}
                 placeholder="Ej. Cemento, Estantería metálica..."
                 required
-                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none placeholder:text-slate-400"
+                className={INPUT_BASE_CLASS}
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Detalle
-              </label>
-              <select
-                value={compraDetalle}
-                onChange={(e) => setCompraDetalle(e.target.value)}
-                required
-                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-800 focus:bg-white focus:border-wine-700 focus:outline-none"
-              >
-                {options.compra.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Precio / Inversión (Bs)
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Monto / Inversión
               </label>
               <div className="relative">
-                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400">
+                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 pointer-events-none">
                   Bs
                 </span>
                 <input
-                  type="number"
+                  type="text"
                   inputMode="decimal"
-                  min="0"
-                  step="any"
                   value={compraPrecio}
-                  onChange={(e) => setCompraPrecio(e.target.value)}
+                  onChange={(e) => setCompraPrecio(sanitizeTypingNumeric(e.target.value))}
+                  onPaste={(e) => handleNumericPaste(e, setCompraPrecio)}
+                  onBlur={() => setCompraPrecio((v) => normalizeOnBlur(v))}
                   placeholder="0.00"
                   required
-                  className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 pl-10 pr-3.5 text-base font-bold text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none"
+                  className={`${INPUT_BASE_CLASS} pl-9 font-semibold tabular-nums`}
                 />
               </div>
+            </div>
+
+            <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 flex items-center justify-between gap-3">
+              <span className="text-xs font-semibold text-slate-700">Total de la inversión</span>
+              <span className="text-lg font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                {formatBs(compraTotal)}
+              </span>
             </div>
 
             <button
               id="submit-compra-btn"
               type="submit"
-              disabled={submitting}
-              className="w-full h-14 rounded-2xl bg-wine-700 hover:bg-wine-600 active:bg-wine-800 text-white font-bold text-base shadow-lg shadow-wine-700/25 transition flex items-center justify-center gap-2 active:scale-[0.99] touch-manipulation cursor-pointer disabled:opacity-75"
+              disabled={submitting || verifyingWrite || writeStatus === 'pending_confirmation' || !isCompraFormValid}
+              className="w-full h-12 rounded-xl bg-[#E5F5EC] hover:bg-[#D5EEDF] active:bg-[#C6E8D4] border border-[#92CEAC] text-[#1B5E39] font-bold text-sm transition flex items-center justify-center gap-2 cursor-pointer touch-manipulation disabled:opacity-55 disabled:cursor-not-allowed"
             >
               {submitting ? (
                 <>
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                  <span>Guardando en Google Sheets...</span>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Registrando...</span>
                 </>
               ) : (
                 <>
-                  <span>Guardar Compra / Construcción</span>
-                  <ArrowRight className="h-5 w-5" />
+                  <Check className="h-4 w-4" />
+                  <span>Registrar compra</span>
                 </>
               )}
             </button>
@@ -975,20 +1121,21 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
         {activeForm === 'bonificaciones' && (
           <form onSubmit={handleBonificacionesSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1.5">
-                <Calendar className="h-3.5 w-3.5 text-slate-400" /> Fecha
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5 flex items-center gap-1.5">
+                <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                <span>Fecha</span>
               </label>
               <input
                 type="date"
                 value={bonFecha}
                 onChange={(e) => setBonFecha(e.target.value)}
                 required
-                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-800 focus:bg-white focus:border-wine-700 focus:outline-none"
+                className={INPUT_BASE_CLASS}
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Descripción
               </label>
               <input
@@ -997,57 +1144,60 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
                 onChange={(e) => setBonDetalle(e.target.value)}
                 placeholder="Ej. Bonificación por metas, Descuento proveedor..."
                 required
-                className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none placeholder:text-slate-400"
+                className={INPUT_BASE_CLASS}
               />
-              <span className="text-[11px] text-slate-400 mt-1 block">
-                Las bonificaciones representan ingresos adicionales para la tienda y no tienen categoría.
-              </span>
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Monto (Bs)
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Monto
               </label>
               <div className="relative">
-                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400">
+                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 pointer-events-none">
                   Bs
                 </span>
                 <input
-                  type="number"
+                  type="text"
                   inputMode="decimal"
-                  min="0"
-                  step="any"
                   value={bonMonto}
-                  onChange={(e) => setBonMonto(e.target.value)}
+                  onChange={(e) => setBonMonto(sanitizeTypingNumeric(e.target.value))}
+                  onPaste={(e) => handleNumericPaste(e, setBonMonto)}
+                  onBlur={() => setBonMonto((v) => normalizeOnBlur(v))}
                   placeholder="0.00"
                   required
-                  className="w-full h-12 rounded-xl border border-slate-300 bg-slate-50 pl-10 pr-3.5 text-base font-bold text-slate-900 focus:bg-white focus:border-wine-700 focus:outline-none"
+                  className={`${INPUT_BASE_CLASS} pl-9 font-semibold tabular-nums`}
                 />
               </div>
+            </div>
+
+            <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 flex items-center justify-between gap-3">
+              <span className="text-xs font-semibold text-slate-700">Total de bonificación</span>
+              <span className="text-lg font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                {formatBs(bonTotal)}
+              </span>
             </div>
 
             <button
               id="submit-bon-btn"
               type="submit"
-              disabled={submitting}
-              className="w-full h-14 rounded-2xl bg-wine-700 hover:bg-wine-600 active:bg-wine-800 text-white font-bold text-base shadow-lg shadow-wine-700/25 transition flex items-center justify-center gap-2 active:scale-[0.99] touch-manipulation cursor-pointer disabled:opacity-75"
+              disabled={submitting || verifyingWrite || writeStatus === 'pending_confirmation'}
+              className="w-full h-12 rounded-xl bg-[#E5F5EC] hover:bg-[#D5EEDF] active:bg-[#C6E8D4] border border-[#92CEAC] text-[#1B5E39] font-bold text-sm transition flex items-center justify-center gap-2 cursor-pointer touch-manipulation disabled:opacity-60"
             >
               {submitting ? (
                 <>
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                  <span>Guardando en Google Sheets...</span>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Registrando...</span>
                 </>
               ) : (
                 <>
-                  <span>Guardar Bonificación</span>
-                  <ArrowRight className="h-5 w-5" />
+                  <Check className="h-4 w-4" />
+                  <span>Registrar bonificación</span>
                 </>
               )}
             </button>
           </form>
         )}
-        </div>
-      )}
+      </div>
     </div>
   );
 };
