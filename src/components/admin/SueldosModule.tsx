@@ -67,6 +67,7 @@ import {
 } from '../../utils/adminFormat';
 import { ConfirmDialog } from './ConfirmDialog';
 import { PrintableDocument } from './PrintDocumentModal';
+import { buildSalaryReceiptDoc as buildUnifiedSalaryReceiptDoc } from '../../utils/sueldosHelpers';
 import {
   AdminMobileHeaderOverride,
   AdminStickyScreenHeader,
@@ -499,41 +500,17 @@ export const SueldosModule: React.FC<SueldosModuleProps> = ({
     line: PlanillaDetalle,
     override?: { FechaPago?: string; MetodoPago?: string; NumeroRecibo?: string }
   ): PrintableDocument => {
-    const fechaPago = override?.FechaPago || line.FechaPago || getLocalTodayISO();
-    const metodo = override?.MetodoPago || line.MetodoPago || '—';
-    const rawRecibo = override?.NumeroRecibo ?? line.NumeroRecibo ?? '';
-    const recibo = String(rawRecibo).trim();
-    const periodoLabel = getPeriodoLabel(line.Periodo);
-
-    const detailRows =
-      line.TipoSueldo === 'HORA'
-        ? [
-            { label: 'Horas trabajadas', value: `${formatHours(line.Cantidad)} h` },
-            { label: 'Precio por hora', value: formatBs(line.Precio) },
-          ]
-        : [{ label: 'Concepto', value: `Sueldo fijo (${periodoLabel})` }];
-
-    return {
-      format: 'half-a4',
-      title: 'Recibo de pago',
-      receiptNumber: recibo || undefined,
-      date: formatDateES(fechaPago),
-      receipt: {
-        moduleSubtitle: `Sueldos — ${getMonthName(selectedMonth)} ${selectedYear}`,
-        metaLines: [
-          { label: 'Trabajador', value: line.NombreTrabajador },
-          { label: 'Periodo', value: periodoLabel },
-          { label: 'Método de pago', value: String(metodo) },
-        ],
-        detailRows,
-        totalLabel: 'TOTAL PAGADO',
-        totalValue: formatBs(line.TotalBs),
-      },
-      notes: line.Observacion,
-      showSignature: true,
-      signatureLeftLabel: 'Pagado por — Tienda Ibnias',
-      signatureRightLabel: `Recibido conforme — ${line.NombreTrabajador}`,
-    };
+    const planilla =
+      currentPlanilla ||
+      adminData.planillas.find((p) => p.ID === line.PlanillaID) ||
+      null;
+    return buildUnifiedSalaryReceiptDoc({
+      line,
+      planilla,
+      fechaPagoOverride: override?.FechaPago,
+      metodoPagoOverride: override?.MetodoPago,
+      numeroReciboOverride: override?.NumeroRecibo,
+    });
   };
 
   // Presentación 1: Planilla resumida (Trabajador | 1ª Quincena | 2ª Quincena | Mensual | Total)

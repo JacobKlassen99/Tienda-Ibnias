@@ -516,7 +516,7 @@ describe('Escenarios 12–18: Extracto por periodos, Recibo normal, Print sticky
     assert.match(html, /Importe pagado/);
     assert.match(html, /Saldo restante/);
     assert.match(html, /TOTAL PAGADO/);
-    assert.match(html, /mt-16/);
+    assert.match(html, /mt-\[25mm\]/);
 
     // Sin concepto cuando no existe detalle real ingresado
     const docSinConcepto: PrintableDocument = {
@@ -578,7 +578,7 @@ describe('Escenarios 12–18: Extracto por periodos, Recibo normal, Print sticky
     );
 
     assert.match(html, /data-client-section="deudas"/);
-    assert.match(html, /bg-\[#F9EEF0\]/);
+    assert.match(html, /bg-\[#FFF2F2\]/);
     assert.match(html, /DEUDAS \(1\)/);
     assert.match(html, /data-client-section="pagos"/);
     assert.match(html, /bg-\[#EDF6F0\]/);

@@ -41,6 +41,40 @@ const SIZE_CLASSES: Record<'sm' | 'md' | 'lg', string> = {
   lg: 'h-12 px-3.5 text-sm rounded-xl',
 };
 
+/**
+ * Desplaza únicamente el contenedor interno del selector para mostrar
+ * una opción centrada (al abrir) o visible en borde (navegación por teclado),
+ * sin mover el scroll de la página principal.
+ */
+function scrollOptionWithinContainer(
+  container: HTMLElement,
+  optionEl: HTMLElement,
+  mode: 'center' | 'nearest'
+): void {
+  const containerRect = container.getBoundingClientRect();
+  const optionRect = optionEl.getBoundingClientRect();
+  if (containerRect.height <= 0 || optionRect.height <= 0) return;
+
+  const optionTop = optionRect.top - containerRect.top + container.scrollTop;
+  const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+
+  if (mode === 'center') {
+    const centeredTop = optionTop - container.clientHeight / 2 + optionRect.height / 2;
+    container.scrollTop = Math.min(maxScroll, Math.max(0, Math.round(centeredTop)));
+    return;
+  }
+
+  const optionBottom = optionTop + optionRect.height;
+  if (optionTop < container.scrollTop) {
+    container.scrollTop = Math.max(0, Math.round(optionTop - 6));
+  } else if (optionBottom > container.scrollTop + container.clientHeight) {
+    container.scrollTop = Math.min(
+      maxScroll,
+      Math.max(0, Math.round(optionBottom - container.clientHeight + 6))
+    );
+  }
+}
+
 export const CustomSelect: React.FC<CustomSelectProps> = ({
   value,
   onChange,
@@ -58,6 +92,9 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
   const listboxId = useId();
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const needsInitialScrollRef = useRef(false);
+  const keyboardNavRef = useRef(false);
 
   const [open, setOpen] = useState(false);
   useRegisterBackDismissible(open, () => setOpen(false));
@@ -139,12 +176,21 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
         ? selectedIndex
         : normalizedOptions.findIndex((o) => !o.disabled);
     setHighlightedIndex(firstEnabled);
+    needsInitialScrollRef.current = true;
+    keyboardNavRef.current = false;
     setOpen(true);
   };
 
   useLayoutEffect(() => {
-    if (!open || isMobileSheet) return;
-    computeDropdownPosition();
+    if (!open) {
+      setDropdownStyle(null);
+      needsInitialScrollRef.current = false;
+      keyboardNavRef.current = false;
+      return;
+    }
+    if (!isMobileSheet) {
+      computeDropdownPosition();
+    }
   }, [open, isMobileSheet, normalizedOptions.length]);
 
   useEffect(() => {
@@ -188,6 +234,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
         for (let i = 0; i < normalizedOptions.length; i += 1) {
           idx = (idx + step + normalizedOptions.length) % normalizedOptions.length;
           if (!normalizedOptions[idx]?.disabled) {
+            keyboardNavRef.current = true;
             setHighlightedIndex(idx);
             break;
           }
@@ -203,11 +250,15 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
       } else if (event.key === 'Home') {
         event.preventDefault();
         const first = normalizedOptions.findIndex((o) => !o.disabled);
-        if (first >= 0) setHighlightedIndex(first);
+        if (first >= 0) {
+          keyboardNavRef.current = true;
+          setHighlightedIndex(first);
+        }
       } else if (event.key === 'End') {
         event.preventDefault();
         for (let i = normalizedOptions.length - 1; i >= 0; i -= 1) {
           if (!normalizedOptions[i]?.disabled) {
+            keyboardNavRef.current = true;
             setHighlightedIndex(i);
             break;
           }
@@ -238,16 +289,56 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
     };
   }, [open, isMobileSheet, highlightedIndex, normalizedOptions, onChange]);
 
-  // Auto-scroll highlighted / selected option into view inside menu
-  useEffect(() => {
-    if (!open || !menuRef.current) return;
-    const targetIdx = highlightedIndex >= 0 ? highlightedIndex : selectedIndex;
-    if (targetIdx < 0) return;
-    const el = menuRef.current.querySelector<HTMLElement>(`[data-option-idx="${targetIdx}"]`);
-    if (el) {
-      el.scrollIntoView({ block: 'nearest' });
+  // Al abrir el selector (escritorio y móvil), centrar inmediatamente la opción seleccionada
+  useLayoutEffect(() => {
+    if (!open) return;
+    if (!isMobileSheet && !dropdownStyle) return;
+    if (!needsInitialScrollRef.current) return;
+
+    const container = listRef.current;
+    if (!container) return;
+
+    const targetIdx = selectedIndex >= 0 ? selectedIndex : highlightedIndex;
+    if (targetIdx < 0) {
+      needsInitialScrollRef.current = false;
+      return;
     }
-  }, [open, highlightedIndex, selectedIndex]);
+
+    const scrollNow = () => {
+      const activeContainer = listRef.current;
+      if (!activeContainer) return;
+      const el = activeContainer.querySelector<HTMLElement>(`[data-option-idx="${targetIdx}"]`);
+      if (el) {
+        scrollOptionWithinContainer(activeContainer, el, 'center');
+      }
+    };
+
+    scrollNow();
+    needsInitialScrollRef.current = false;
+
+    const rafId =
+      typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function'
+        ? window.requestAnimationFrame(scrollNow)
+        : 0;
+
+    return () => {
+      if (rafId && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(rafId);
+      }
+    };
+  }, [open, isMobileSheet, dropdownStyle, selectedIndex, highlightedIndex]);
+
+  // Mantener visible la opción al navegar con flechas de teclado
+  useEffect(() => {
+    if (!open || !keyboardNavRef.current) return;
+    const container = listRef.current;
+    if (!container || highlightedIndex < 0) return;
+    const el = container.querySelector<HTMLElement>(`[data-option-idx="${highlightedIndex}"]`);
+    if (el) {
+      scrollOptionWithinContainer(container, el, 'nearest');
+    }
+    keyboardNavRef.current = false;
+  }, [open, highlightedIndex]);
 
   const handleTriggerKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
     if (disabled) return;
@@ -295,7 +386,11 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
                   </button>
                 </div>
 
-                <div className="overflow-y-auto p-2 space-y-1 pb-safe">
+                <div
+                  ref={listRef}
+                  data-select-scroll-container="true"
+                  className="overflow-y-auto p-2 space-y-1 pb-safe"
+                >
                   {normalizedOptions.map((opt, idx) => {
                     const isSelected = opt.value === stringValue;
                     return (
@@ -305,23 +400,30 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
                         role="option"
                         aria-selected={isSelected}
                         data-option-idx={idx}
+                        data-selected={isSelected ? 'true' : 'false'}
                         disabled={opt.disabled}
                         onClick={() => handleSelectOption(opt)}
                         className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-3 text-left text-sm transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                           isSelected
-                            ? 'bg-blue-50 text-blue-700 font-semibold'
-                            : 'text-slate-800 hover:bg-slate-100/80 font-medium'
+                            ? 'bg-[#FFF2F2] text-[#D20201] font-semibold ring-1 ring-inset ring-[#FBC5C5]'
+                            : 'text-slate-800 hover:bg-slate-100 active:bg-slate-200/70 font-medium'
                         }`}
                       >
                         <div className="min-w-0 flex-1">
                           <span className="block leading-snug break-words">{opt.label}</span>
                           {opt.description && (
-                            <span className="block text-[11px] font-medium text-slate-500 tabular-nums mt-0.5">
+                            <span
+                              className={`block text-[11px] font-medium tabular-nums mt-0.5 ${
+                                isSelected ? 'text-[#B80201]/85' : 'text-slate-500'
+                              }`}
+                            >
                               {opt.description}
                             </span>
                           )}
                         </div>
-                        {isSelected && <Check className="h-4 w-4 text-blue-600 shrink-0" />}
+                        {isSelected && (
+                          <Check className="h-4 w-4 text-[#D20201] shrink-0" strokeWidth={2.5} />
+                        )}
                       </button>
                     );
                   })}
@@ -331,10 +433,14 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
           ) : (
             dropdownStyle && (
               <div
-                ref={menuRef}
+                ref={(node) => {
+                  menuRef.current = node;
+                  listRef.current = node;
+                }}
                 role="listbox"
                 id={listboxId}
                 aria-label={ariaLabel || 'Opciones'}
+                data-select-scroll-container="true"
                 style={{
                   position: 'fixed',
                   top: `${dropdownStyle.top}px`,
@@ -354,12 +460,18 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
                       role="option"
                       aria-selected={isSelected}
                       data-option-idx={idx}
+                      data-selected={isSelected ? 'true' : 'false'}
                       disabled={opt.disabled}
-                      onMouseEnter={() => setHighlightedIndex(idx)}
+                      onMouseEnter={() => {
+                        keyboardNavRef.current = false;
+                        setHighlightedIndex(idx);
+                      }}
                       onClick={() => handleSelectOption(opt)}
                       className={`w-full min-h-[36px] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left text-xs sm:text-sm transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                         isSelected
-                          ? 'bg-blue-50 text-blue-700 font-semibold'
+                          ? isHighlighted
+                            ? 'bg-[#FDE4E4] text-[#B80201] font-semibold ring-1 ring-inset ring-[#FBC5C5]'
+                            : 'bg-[#FFF2F2] text-[#D20201] font-semibold ring-1 ring-inset ring-[#FBC5C5]/80'
                           : isHighlighted
                             ? 'bg-slate-100 text-slate-900 font-medium'
                             : 'text-slate-700 hover:bg-slate-100/80 font-medium'
@@ -368,12 +480,18 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
                       <div className="min-w-0 flex-1">
                         <span className="block leading-snug break-words">{opt.label}</span>
                         {opt.description && (
-                          <span className="block text-[11px] font-medium text-slate-500 tabular-nums mt-0.5">
+                          <span
+                            className={`block text-[11px] font-medium tabular-nums mt-0.5 ${
+                              isSelected ? 'text-[#B80201]/85' : 'text-slate-500'
+                            }`}
+                          >
                             {opt.description}
                           </span>
                         )}
                       </div>
-                      {isSelected && <Check className="h-3.5 w-3.5 text-blue-600 shrink-0" />}
+                      {isSelected && (
+                        <Check className="h-3.5 w-3.5 text-[#D20201] shrink-0" strokeWidth={2.5} />
+                      )}
                     </button>
                   );
                 })}
@@ -398,8 +516,8 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
         disabled={disabled}
         onClick={() => (open ? setOpen(false) : openMenu())}
         onKeyDown={handleTriggerKeyDown}
-        className={`w-full ${SIZE_CLASSES[size]} border border-slate-200 bg-slate-50/90 hover:bg-white text-left flex items-center justify-between gap-2 transition focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed disabled:bg-slate-100 ${
-          open ? 'bg-white border-blue-600 ring-2 ring-blue-600/20' : ''
+        className={`w-full ${SIZE_CLASSES[size]} border border-slate-200 bg-slate-50/90 hover:bg-white text-left flex items-center justify-between gap-2 transition focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#D20201]/20 focus:border-[#D20201] cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed disabled:bg-slate-100 ${
+          open ? 'bg-white border-[#D20201] ring-2 ring-[#D20201]/20' : ''
         } ${buttonClassName}`}
       >
         <span
@@ -426,7 +544,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
         </span>
         <ChevronDown
           className={`h-4 w-4 text-slate-400 shrink-0 transition-transform duration-150 ${
-            open ? 'rotate-180 text-blue-600' : ''
+            open ? 'rotate-180 text-[#D20201]' : ''
           }`}
         />
       </button>

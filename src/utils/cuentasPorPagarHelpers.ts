@@ -1259,3 +1259,695 @@ export function formatRegistroAmount(amount: number, moneda: DeudaMoneda): strin
 export function formatExtractoDate(dateVal: string): string {
   return formatDateES(dateVal);
 }
+
+// ============================================================================
+// REPORTE DE CUENTAS POR PAGAR (LOCAL DESDE CACHÉ, SALDO ACUMULADO POR ACREEDOR Y MONEDA)
+// ============================================================================
+
+export type CxpReportPeriodMode = 'todas' | 'mensual' | 'anual' | 'personalizado';
+export type CxpAccountStatusFilter = 'CON_SALDO' | 'SIN_SALDO' | 'TODOS';
+
+export interface CxpReportMovementRow {
+  id: string;
+  bucketKey: string;
+  acreedorId: string;
+  nombre: string;
+  modalidad: 'NORMAL' | 'PLAN';
+  deudaId?: string;
+  grupoPagoId?: string;
+  fechaISO: string;
+  fechaDisplay: string;
+  tipo: 'PRESTAMO' | 'PAGO';
+  detalle: string;
+  metodo: string;
+  moneda: DeudaMoneda;
+  prestamo: number;
+  devolucion: number;
+  capitalAplicado: number;
+  interes: number;
+  tc: number;
+  saldoAcumulado: number;
+}
+
+export interface CxpReportAcreedorSummaryRow {
+  key: string;
+  acreedorId: string;
+  nombre: string;
+  moneda: DeudaMoneda;
+  modalidad: 'NORMAL' | 'PLAN';
+  deudaId?: string;
+  planDetalle?: string;
+  cantidadMovimientos: number;
+  saldoInicial: number;
+  prestamosPeriodo: number;
+  pagosPeriodo: number;
+  saldoCierre: number;
+  esSaldoAFavor: boolean;
+  movimientos: CxpReportMovementRow[];
+}
+
+export interface CxpReportCreditorGroupRow {
+  creditorKey: string;
+  acreedorId: string;
+  nombre: string;
+  cantidadMovimientos: number;
+  hasBs: boolean;
+  hasUsd: boolean;
+  saldoInicialBs: number;
+  saldoInicialUsd: number;
+  prestamosPeriodoBs: number;
+  prestamosPeriodoUsd: number;
+  pagosPeriodoBs: number;
+  pagosPeriodoUsd: number;
+  saldoCierreBs: number;
+  saldoCierreUsd: number;
+  esSaldoAFavorBs: boolean;
+  esSaldoAFavorUsd: boolean;
+  hasPendingPlan: boolean;
+  cuentas: CxpReportAcreedorSummaryRow[];
+}
+
+export interface CxpReportTotals {
+  saldoInicialBs: number;
+  saldoInicialUsd: number;
+  prestamosPeriodoBs: number;
+  prestamosPeriodoUsd: number;
+  pagosPeriodoBs: number;
+  pagosPeriodoUsd: number;
+  saldoCierreBs: number;
+  saldoCierreUsd: number;
+  hasBs: boolean;
+  hasUsd: boolean;
+}
+
+export interface CxpReportComputedData {
+  periodLabel: string;
+  desdeISO: string;
+  hastaISO: string;
+  hasPeriodFilter: boolean;
+  movimientos: CxpReportMovementRow[];
+  resumenAcreedores: CxpReportAcreedorSummaryRow[];
+  resumenPorAcreedor: CxpReportCreditorGroupRow[];
+  totales: CxpReportTotals;
+}
+
+interface InternalBucketEvent {
+  id: string;
+  bucketKey: string;
+  acreedorId: string;
+  nombre: string;
+  modalidad: 'NORMAL' | 'PLAN';
+  deudaId?: string;
+  planDetalle?: string;
+  grupoPagoId?: string;
+  fechaISO: string;
+  tipo: 'PRESTAMO' | 'PAGO';
+  detalle: string;
+  metodo: string;
+  moneda: DeudaMoneda;
+  prestamo: number;
+  devolucion: number;
+  capitalAplicado: number;
+  interes: number;
+  tc: number;
+  orderIdx: number;
+}
+
+function resolveCxpPeriodBounds(params: {
+  periodMode: CxpReportPeriodMode;
+  anio: number;
+  mes: number;
+  desde: string;
+  hasta: string;
+}): { desdeISO: string; hastaISO: string; periodLabel: string } {
+  const { periodMode, anio, mes, desde, hasta } = params;
+  if (periodMode === 'todas') {
+    return { desdeISO: '', hastaISO: '', periodLabel: 'Todas las fechas' };
+  }
+  if (periodMode === 'anual') {
+    return {
+      desdeISO: `${anio}-01-01`,
+      hastaISO: `${anio}-12-31`,
+      periodLabel: `Año ${anio}`,
+    };
+  }
+  if (periodMode === 'mensual') {
+    const mm = String(mes).padStart(2, '0');
+    const lastDay = String(new Date(anio, mes, 0).getDate()).padStart(2, '0');
+    const monthNames = [
+      'Enero',
+      'Febrero',
+      'Marzo',
+      'Abril',
+      'Mayo',
+      'Junio',
+      'Julio',
+      'Agosto',
+      'Septiembre',
+      'Octubre',
+      'Noviembre',
+      'Diciembre',
+    ];
+    return {
+      desdeISO: `${anio}-${mm}-01`,
+      hastaISO: `${anio}-${mm}-${lastDay}`,
+      periodLabel: `${monthNames[Math.max(0, Math.min(11, mes - 1))]} ${anio}`,
+    };
+  }
+  const cleanDesde = toCalendarISO(desde);
+  const cleanHasta = toCalendarISO(hasta);
+  const label =
+    cleanDesde && cleanHasta
+      ? `${formatDateES(cleanDesde)} al ${formatDateES(cleanHasta)}`
+      : cleanDesde
+      ? `Desde ${formatDateES(cleanDesde)}`
+      : cleanHasta
+      ? `Hasta ${formatDateES(cleanHasta)}`
+      : 'Rango personalizado';
+  return { desdeISO: cleanDesde, hastaISO: cleanHasta, periodLabel: label };
+}
+
+/**
+ * Calcula localmente el Reporte de Cuentas por Pagar con saldos acumulados reales:
+ * - Cuentas normales agrupadas estrictamente por (AcreedorID, Moneda) con soporte para
+ *   saldos negativos (saldo a favor de Tienda Ibnias) y compensación automática con nuevos préstamos.
+ * - Préstamos con plan de pagos (Modalidad === 'PLAN') tratados de forma independiente
+ *   sin duplicar montos ni mezclar monedas.
+ * - Pagos acumulados con GrupoPagoID consolidados en un solo movimiento cronológico.
+ * - Filtro por estado de cuenta (CON_SALDO / SIN_SALDO / TODOS) evaluado siempre sobre el saldo
+ *   al cierre del período seleccionado, sin compensar monedas (Bs vs USD) ni planes entre sí.
+ */
+export function buildCuentasPorPagarReportData(params: {
+  acreedores: Acreedor[];
+  deudas: Deuda[];
+  pagos: PagoDeuda[];
+  periodMode: CxpReportPeriodMode;
+  anio: number;
+  mes: number;
+  desde: string;
+  hasta: string;
+  acreedorId?: string;
+  accountStatusFilter?: CxpAccountStatusFilter;
+}): CxpReportComputedData {
+  const {
+    acreedores,
+    deudas,
+    pagos,
+    periodMode,
+    anio,
+    mes,
+    desde,
+    hasta,
+    acreedorId,
+    accountStatusFilter = 'TODOS',
+  } = params;
+  const { desdeISO, hastaISO, periodLabel } = resolveCxpPeriodBounds({
+    periodMode,
+    anio,
+    mes,
+    desde,
+    hasta,
+  });
+  const hasPeriodFilter = periodMode !== 'todas' && Boolean(desdeISO || hastaISO);
+
+  const acreedorNameById = new Map<string, string>();
+  for (const a of acreedores) {
+    acreedorNameById.set(a.ID, a.Nombre);
+  }
+
+  const deudaById = new Map<string, Deuda>();
+  for (const d of deudas) {
+    deudaById.set(d.ID, d);
+  }
+
+  const events: InternalBucketEvent[] = [];
+  let seq = 0;
+
+  // 1) Registrar todos los préstamos (normales y con plan de pagos)
+  for (const d of deudas) {
+    if (acreedorId && d.AcreedorID !== acreedorId) continue;
+    const moneda: DeudaMoneda = d.Moneda === 'USD' ? 'USD' : 'BS';
+    const isPlan = d.Modalidad === 'PLAN';
+    const nombre = acreedorNameById.get(d.AcreedorID) || 'Cliente';
+    const bucketKey = isPlan
+      ? `PLAN:${d.ID}`
+      : `NORMAL:${d.AcreedorID}:${moneda}`;
+    const capital = round2(Number(d.CapitalInicial) || 0);
+    const tc = Number(d.TipoCambioInicial) || 1;
+    const detalle =
+      (d.Detalle || '').trim() || (isPlan ? 'Préstamo con plan de pagos' : 'Préstamo');
+
+    events.push({
+      id: `DEUDA:${d.ID}`,
+      bucketKey,
+      acreedorId: d.AcreedorID,
+      nombre,
+      modalidad: isPlan ? 'PLAN' : 'NORMAL',
+      deudaId: d.ID,
+      planDetalle: isPlan ? detalle : undefined,
+      fechaISO: toCalendarISO(d.FechaInicial),
+      tipo: 'PRESTAMO',
+      detalle,
+      metodo: String(d.MetodoRecepcion || '').trim() || '—',
+      moneda,
+      prestamo: capital,
+      devolucion: 0,
+      capitalAplicado: capital,
+      interes: 0,
+      tc,
+      orderIdx: seq++,
+    });
+  }
+
+  // 2) Separar pagos normales (colapsando GrupoPagoID) y pagos de planes
+  const normalPagosByGroup = new Map<string, PagoDeuda[]>();
+  const singleNormalPagos: PagoDeuda[] = [];
+  const planPagos: PagoDeuda[] = [];
+
+  for (const p of pagos) {
+    const linkedDeuda = p.DeudaID ? deudaById.get(p.DeudaID) : undefined;
+    const resolvedAcreedorId = p.AcreedorID || linkedDeuda?.AcreedorID || '';
+    if (acreedorId && resolvedAcreedorId !== acreedorId) continue;
+
+    const isPlanPayment =
+      linkedDeuda?.Modalidad === 'PLAN' ||
+      p.TipoPago === 'PROGRAMADO' ||
+      p.TipoPago === 'EXTRAORDINARIO';
+
+    if (isPlanPayment) {
+      planPagos.push(p);
+    } else {
+      const grp = (p.GrupoPagoID || '').trim();
+      if (grp) {
+        const list = normalPagosByGroup.get(grp) || [];
+        list.push(p);
+        normalPagosByGroup.set(grp, list);
+      } else {
+        singleNormalPagos.push(p);
+      }
+    }
+  }
+
+  // 2a) Pagos normales individuales
+  for (const p of singleNormalPagos) {
+    const linkedDeuda = p.DeudaID ? deudaById.get(p.DeudaID) : undefined;
+    const resolvedAcreedorId = p.AcreedorID || linkedDeuda?.AcreedorID || '';
+    const moneda: DeudaMoneda =
+      p.Moneda === 'USD' || linkedDeuda?.Moneda === 'USD' ? 'USD' : 'BS';
+    const nombre = acreedorNameById.get(resolvedAcreedorId) || 'Cliente';
+    const importe = round2(Number(p.ImportePago) || 0);
+    const tc = Number(p.TipoCambio) || 1;
+    const cleanDetalle = cleanTechnicalNormalDetail(p.Detalle) || 'Pago';
+
+    events.push({
+      id: `PAGO:${p.ID}`,
+      bucketKey: `NORMAL:${resolvedAcreedorId}:${moneda}`,
+      acreedorId: resolvedAcreedorId,
+      nombre,
+      modalidad: 'NORMAL',
+      deudaId: p.DeudaID || undefined,
+      fechaISO: toCalendarISO(p.FechaReal),
+      tipo: 'PAGO',
+      detalle: cleanDetalle,
+      metodo: String(p.MetodoPago || '').trim() || '—',
+      moneda,
+      prestamo: 0,
+      devolucion: importe,
+      capitalAplicado: importe,
+      interes: 0,
+      tc,
+      orderIdx: seq++,
+    });
+  }
+
+  // 2b) Pagos acumulados colapsados por GrupoPagoID (una sola operación)
+  for (const [grupoId, groupPagos] of normalPagosByGroup.entries()) {
+    const primary = groupPagos[0];
+    const linkedDeuda = primary.DeudaID ? deudaById.get(primary.DeudaID) : undefined;
+    const resolvedAcreedorId = primary.AcreedorID || linkedDeuda?.AcreedorID || '';
+    const moneda: DeudaMoneda =
+      primary.Moneda === 'USD' || linkedDeuda?.Moneda === 'USD' ? 'USD' : 'BS';
+    const nombre = acreedorNameById.get(resolvedAcreedorId) || 'Cliente';
+    const totalImporte = round2(
+      groupPagos.reduce((acc, item) => acc + (Number(item.ImportePago) || 0), 0)
+    );
+    const tc = Number(primary.TipoCambio) || 1;
+    const cleanDetalle = resolveCleanPaymentDetail(groupPagos) || 'Pago';
+
+    events.push({
+      id: `GRUPO:${grupoId}`,
+      bucketKey: `NORMAL:${resolvedAcreedorId}:${moneda}`,
+      acreedorId: resolvedAcreedorId,
+      nombre,
+      modalidad: 'NORMAL',
+      grupoPagoId: grupoId,
+      fechaISO: toCalendarISO(primary.FechaReal),
+      tipo: 'PAGO',
+      detalle: cleanDetalle,
+      metodo: String(primary.MetodoPago || '').trim() || '—',
+      moneda,
+      prestamo: 0,
+      devolucion: totalImporte,
+      capitalAplicado: totalImporte,
+      interes: 0,
+      tc,
+      orderIdx: seq++,
+    });
+  }
+
+  // 2c) Pagos de préstamos con plan de pagos (bucket independiente por deuda)
+  for (const p of planPagos) {
+    const linkedDeuda = p.DeudaID ? deudaById.get(p.DeudaID) : undefined;
+    const resolvedAcreedorId = p.AcreedorID || linkedDeuda?.AcreedorID || '';
+    const moneda: DeudaMoneda =
+      p.Moneda === 'USD' || linkedDeuda?.Moneda === 'USD' ? 'USD' : 'BS';
+    const nombre = acreedorNameById.get(resolvedAcreedorId) || 'Cliente';
+    const importe = round2(Number(p.ImportePago) || 0);
+    const interes = round2(Number(p.Interes) || 0);
+    const rawCapital = round2(Number(p.Capital) || 0);
+    const capitalAplicado =
+      rawCapital > 0 || interes > 0 ? rawCapital : importe;
+    const tc = Number(p.TipoCambio) || 1;
+    const planDetalle = (linkedDeuda?.Detalle || '').trim() || 'Plan de pagos';
+    const detalle =
+      (p.Detalle || '').trim() ||
+      (p.TipoPago === 'EXTRAORDINARIO'
+        ? `${planDetalle} — Pago extraordinario`
+        : `${planDetalle} — Pago de cuota`);
+
+    events.push({
+      id: `PAGO_PLAN:${p.ID}`,
+      bucketKey: `PLAN:${p.DeudaID || p.ID}`,
+      acreedorId: resolvedAcreedorId,
+      nombre,
+      modalidad: 'PLAN',
+      deudaId: p.DeudaID || undefined,
+      planDetalle,
+      fechaISO: toCalendarISO(p.FechaReal),
+      tipo: 'PAGO',
+      detalle,
+      metodo: String(p.MetodoPago || '').trim() || '—',
+      moneda,
+      prestamo: 0,
+      devolucion: importe,
+      capitalAplicado,
+      interes,
+      tc,
+      orderIdx: seq++,
+    });
+  }
+
+  // 3) Orden cronológico estricto (en misma fecha: préstamos antes que pagos)
+  events.sort((a, b) => {
+    const cmp = (a.fechaISO || '').localeCompare(b.fechaISO || '');
+    if (cmp !== 0) return cmp;
+    if (a.tipo !== b.tipo) return a.tipo === 'PRESTAMO' ? -1 : 1;
+    return a.orderIdx - b.orderIdx;
+  });
+
+  // 4) Procesar saldos acumulados independientes por bucket desde el inicio de la historia hasta hastaISO
+  interface BucketState {
+    key: string;
+    creditorKey: string;
+    acreedorId: string;
+    nombre: string;
+    moneda: DeudaMoneda;
+    modalidad: 'NORMAL' | 'PLAN';
+    deudaId?: string;
+    planDetalle?: string;
+    saldoInicial: number;
+    runningSaldo: number;
+    prestamosPeriodo: number;
+    pagosPeriodo: number;
+    movimientos: CxpReportMovementRow[];
+  }
+
+  const getCreditorKey = (id: string, nombre: string) =>
+    id || `NAME:${nombre.trim().toLowerCase()}`;
+
+  const bucketMap = new Map<string, BucketState>();
+  const ensureBucket = (ev: InternalBucketEvent): BucketState => {
+    let b = bucketMap.get(ev.bucketKey);
+    if (!b) {
+      b = {
+        key: ev.bucketKey,
+        creditorKey: getCreditorKey(ev.acreedorId, ev.nombre),
+        acreedorId: ev.acreedorId,
+        nombre: ev.nombre,
+        moneda: ev.moneda,
+        modalidad: ev.modalidad,
+        deudaId: ev.modalidad === 'PLAN' ? ev.deudaId : undefined,
+        planDetalle: ev.planDetalle,
+        saldoInicial: 0,
+        runningSaldo: 0,
+        prestamosPeriodo: 0,
+        pagosPeriodo: 0,
+        movimientos: [],
+      };
+      bucketMap.set(ev.bucketKey, b);
+    } else if (ev.planDetalle && !b.planDetalle) {
+      b.planDetalle = ev.planDetalle;
+    }
+    return b;
+  };
+
+  const allMovimientos: CxpReportMovementRow[] = [];
+
+  for (const ev of events) {
+    // Si existe límite superior (hastaISO) y el movimiento es posterior al cierre, se excluye
+    if (hasPeriodFilter && hastaISO && ev.fechaISO && ev.fechaISO > hastaISO) {
+      continue;
+    }
+
+    const bucket = ensureBucket(ev);
+    const delta = ev.tipo === 'PRESTAMO' ? ev.prestamo : -ev.capitalAplicado;
+
+    // Movimientos anteriores al período construyen el Saldo inicial exacto
+    if (hasPeriodFilter && desdeISO && ev.fechaISO && ev.fechaISO < desdeISO) {
+      bucket.saldoInicial = round2(bucket.saldoInicial + delta);
+      bucket.runningSaldo = round2(bucket.runningSaldo + delta);
+      continue;
+    }
+
+    bucket.runningSaldo = round2(bucket.runningSaldo + delta);
+    if (ev.tipo === 'PRESTAMO') {
+      bucket.prestamosPeriodo = round2(bucket.prestamosPeriodo + ev.prestamo);
+    } else {
+      bucket.pagosPeriodo = round2(bucket.pagosPeriodo + ev.devolucion);
+    }
+
+    const row: CxpReportMovementRow = {
+      id: ev.id,
+      bucketKey: ev.bucketKey,
+      acreedorId: ev.acreedorId,
+      nombre: ev.nombre,
+      modalidad: ev.modalidad,
+      deudaId: ev.deudaId,
+      grupoPagoId: ev.grupoPagoId,
+      fechaISO: ev.fechaISO,
+      fechaDisplay: formatDateES(ev.fechaISO),
+      tipo: ev.tipo,
+      detalle: ev.detalle,
+      metodo: ev.metodo,
+      moneda: ev.moneda,
+      prestamo: ev.prestamo,
+      devolucion: ev.devolucion,
+      capitalAplicado: ev.capitalAplicado,
+      interes: ev.interes,
+      tc: ev.tc,
+      saldoAcumulado: bucket.runningSaldo,
+    };
+
+    bucket.movimientos.push(row);
+    allMovimientos.push(row);
+  }
+
+  // 5) Agrupar buckets por acreedor para evaluar el estado de cuenta al cierre del período
+  // sin compensar monedas (Bs vs USD) ni cuentas normales contra planes de pago.
+  const bucketsByCreditor = new Map<string, BucketState[]>();
+  for (const b of bucketMap.values()) {
+    const list = bucketsByCreditor.get(b.creditorKey) || [];
+    list.push(b);
+    bucketsByCreditor.set(b.creditorKey, list);
+  }
+
+  const allowedCreditorKeys = new Set<string>();
+  for (const [creditorKey, creditorBuckets] of bucketsByCreditor.entries()) {
+    const hasActivityOrBalance = creditorBuckets.some(
+      (b) =>
+        b.movimientos.length > 0 ||
+        Math.abs(b.saldoInicial) > 0.005 ||
+        Math.abs(b.runningSaldo) > 0.005
+    );
+    if (!hasActivityOrBalance) continue;
+
+    // Saldo distinto de cero en cualquier moneda o plan de pagos al cierre del período
+    const hasClosingBalanceInAnyAccount = creditorBuckets.some(
+      (b) => Math.abs(b.runningSaldo) > 0.005
+    );
+
+    if (accountStatusFilter === 'CON_SALDO' && !hasClosingBalanceInAnyAccount) {
+      continue;
+    }
+    if (accountStatusFilter === 'SIN_SALDO' && hasClosingBalanceInAnyAccount) {
+      continue;
+    }
+    allowedCreditorKeys.add(creditorKey);
+  }
+
+  const movimientos = allMovimientos.filter((m) =>
+    allowedCreditorKeys.has(getCreditorKey(m.acreedorId, m.nombre))
+  );
+
+  // 6) Construir Resumen por cuenta/moneda, Resumen agrupado (1 fila por acreedor) y Totales
+  const resumenAcreedores: CxpReportAcreedorSummaryRow[] = [];
+  const resumenPorAcreedor: CxpReportCreditorGroupRow[] = [];
+  let saldoInicialBs = 0;
+  let saldoInicialUsd = 0;
+  let prestamosPeriodoBs = 0;
+  let prestamosPeriodoUsd = 0;
+  let pagosPeriodoBs = 0;
+  let pagosPeriodoUsd = 0;
+  let saldoCierreBs = 0;
+  let saldoCierreUsd = 0;
+  let hasBs = false;
+  let hasUsd = false;
+
+  for (const [creditorKey, creditorBuckets] of bucketsByCreditor.entries()) {
+    if (!allowedCreditorKeys.has(creditorKey)) continue;
+
+    const activeBuckets = creditorBuckets.filter(
+      (b) =>
+        b.movimientos.length > 0 ||
+        Math.abs(b.saldoInicial) > 0.005 ||
+        Math.abs(b.runningSaldo) > 0.005
+    );
+    if (activeBuckets.length === 0) continue;
+
+    const cuentas: CxpReportAcreedorSummaryRow[] = [];
+    let cHasBs = false;
+    let cHasUsd = false;
+    let cSaldoInicialBs = 0;
+    let cSaldoInicialUsd = 0;
+    let cPrestamosBs = 0;
+    let cPrestamosUsd = 0;
+    let cPagosBs = 0;
+    let cPagosUsd = 0;
+    let cSaldoCierreBs = 0;
+    let cSaldoCierreUsd = 0;
+    let cMovs = 0;
+    let cHasPendingPlan = false;
+
+    for (const b of activeBuckets) {
+      if (b.moneda === 'USD') {
+        hasUsd = true;
+        cHasUsd = true;
+        saldoInicialUsd = round2(saldoInicialUsd + b.saldoInicial);
+        prestamosPeriodoUsd = round2(prestamosPeriodoUsd + b.prestamosPeriodo);
+        pagosPeriodoUsd = round2(pagosPeriodoUsd + b.pagosPeriodo);
+        saldoCierreUsd = round2(saldoCierreUsd + b.runningSaldo);
+
+        cSaldoInicialUsd = round2(cSaldoInicialUsd + b.saldoInicial);
+        cPrestamosUsd = round2(cPrestamosUsd + b.prestamosPeriodo);
+        cPagosUsd = round2(cPagosUsd + b.pagosPeriodo);
+        cSaldoCierreUsd = round2(cSaldoCierreUsd + b.runningSaldo);
+      } else {
+        hasBs = true;
+        cHasBs = true;
+        saldoInicialBs = round2(saldoInicialBs + b.saldoInicial);
+        prestamosPeriodoBs = round2(prestamosPeriodoBs + b.prestamosPeriodo);
+        pagosPeriodoBs = round2(pagosPeriodoBs + b.pagosPeriodo);
+        saldoCierreBs = round2(saldoCierreBs + b.runningSaldo);
+
+        cSaldoInicialBs = round2(cSaldoInicialBs + b.saldoInicial);
+        cPrestamosBs = round2(cPrestamosBs + b.prestamosPeriodo);
+        cPagosBs = round2(cPagosBs + b.pagosPeriodo);
+        cSaldoCierreBs = round2(cSaldoCierreBs + b.runningSaldo);
+      }
+
+      cMovs += b.movimientos.length;
+      if (b.modalidad === 'PLAN' && Math.abs(b.runningSaldo) > 0.005) {
+        cHasPendingPlan = true;
+      }
+
+      const summaryRow: CxpReportAcreedorSummaryRow = {
+        key: b.key,
+        acreedorId: b.acreedorId,
+        nombre: b.nombre,
+        moneda: b.moneda,
+        modalidad: b.modalidad,
+        deudaId: b.deudaId,
+        planDetalle: b.planDetalle,
+        cantidadMovimientos: b.movimientos.length,
+        saldoInicial: b.saldoInicial,
+        prestamosPeriodo: b.prestamosPeriodo,
+        pagosPeriodo: b.pagosPeriodo,
+        saldoCierre: b.runningSaldo,
+        esSaldoAFavor: b.runningSaldo < -0.005,
+        movimientos: b.movimientos,
+      };
+      cuentas.push(summaryRow);
+      resumenAcreedores.push(summaryRow);
+    }
+
+    cuentas.sort((a, b) => {
+      if (a.modalidad !== b.modalidad) return a.modalidad === 'NORMAL' ? -1 : 1;
+      if (a.moneda !== b.moneda) return a.moneda === 'BS' ? -1 : 1;
+      return (a.planDetalle || '').localeCompare(b.planDetalle || '', 'es');
+    });
+
+    resumenPorAcreedor.push({
+      creditorKey,
+      acreedorId: activeBuckets[0].acreedorId,
+      nombre: activeBuckets[0].nombre,
+      cantidadMovimientos: cMovs,
+      hasBs: cHasBs,
+      hasUsd: cHasUsd,
+      saldoInicialBs: cSaldoInicialBs,
+      saldoInicialUsd: cSaldoInicialUsd,
+      prestamosPeriodoBs: cPrestamosBs,
+      prestamosPeriodoUsd: cPrestamosUsd,
+      pagosPeriodoBs: cPagosBs,
+      pagosPeriodoUsd: cPagosUsd,
+      saldoCierreBs: cSaldoCierreBs,
+      saldoCierreUsd: cSaldoCierreUsd,
+      esSaldoAFavorBs: cSaldoCierreBs < -0.005,
+      esSaldoAFavorUsd: cSaldoCierreUsd < -0.005,
+      hasPendingPlan: cHasPendingPlan,
+      cuentas,
+    });
+  }
+
+  resumenAcreedores.sort((a, b) => {
+    const nameCmp = a.nombre.localeCompare(b.nombre, 'es');
+    if (nameCmp !== 0) return nameCmp;
+    if (a.modalidad !== b.modalidad) return a.modalidad === 'NORMAL' ? -1 : 1;
+    if (a.moneda !== b.moneda) return a.moneda === 'BS' ? -1 : 1;
+    return (a.planDetalle || '').localeCompare(b.planDetalle || '', 'es');
+  });
+
+  resumenPorAcreedor.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+
+  return {
+    periodLabel,
+    desdeISO,
+    hastaISO,
+    hasPeriodFilter,
+    movimientos,
+    resumenAcreedores,
+    resumenPorAcreedor,
+    totales: {
+      saldoInicialBs,
+      saldoInicialUsd,
+      prestamosPeriodoBs,
+      prestamosPeriodoUsd,
+      pagosPeriodoBs,
+      pagosPeriodoUsd,
+      saldoCierreBs,
+      saldoCierreUsd,
+      hasBs,
+      hasUsd,
+    },
+  };
+}
+

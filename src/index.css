@@ -1,17 +1,17 @@
 @import "tailwindcss";
 
 @theme {
-  --color-wine-50: #fdf2f4;
-  --color-wine-100: #fbe6e9;
-  --color-wine-200: #f7cfd6;
-  --color-wine-300: #efa8b5;
-  --color-wine-400: #e3768b;
-  --color-wine-500: #d14864;
-  --color-wine-600: #a8283b;
-  --color-wine-700: #8b1e2d;
-  --color-wine-800: #731a27;
-  --color-wine-900: #5f1823;
-  --color-wine-950: #360910;
+  --color-wine-50: #fff2f2;
+  --color-wine-100: #fde4e4;
+  --color-wine-200: #fbc5c5;
+  --color-wine-300: #f88d8c;
+  --color-wine-400: #f04d4c;
+  --color-wine-500: #e11d1c;
+  --color-wine-600: #b80201;
+  --color-wine-700: #d20201;
+  --color-wine-800: #9e0101;
+  --color-wine-900: #7f0101;
+  --color-wine-950: #4d0000;
 }
 
 @layer base {
@@ -25,7 +25,7 @@
 
 .glass-canvas {
   background:
-    radial-gradient(circle at 12% 8%, rgba(139, 30, 45, 0.08) 0%, transparent 42%),
+    radial-gradient(circle at 12% 8%, rgba(210, 2, 1, 0.055) 0%, transparent 42%),
     radial-gradient(circle at 88% 14%, rgba(148, 163, 184, 0.14) 0%, transparent 44%),
     linear-gradient(180deg, #f4f5f8 0%, #eef0f5 100%);
 }

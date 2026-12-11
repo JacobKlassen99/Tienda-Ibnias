@@ -634,7 +634,8 @@ test('8. Renderizado de CierreMensualModule e HistorialPostCierreModule con dato
       onMarkContabilizado: async () => {},
     })
   );
-  assert.ok(histHtml.includes('Ventas_Mensuales'));
+  assert.ok(histHtml.includes('Ventas y utilidades'));
+  assert.ok(!histHtml.includes('Ventas_Mensuales'));
   assert.ok(histHtml.includes('Marcar contabilizado'));
   assert.ok(histHtml.includes('Pendiente'));
 });

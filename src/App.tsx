@@ -63,6 +63,7 @@ import { ClosedMonthAuthModal } from './components/admin/ClosedMonthAuthModal';
 import { ToastContainer, ToastMessage } from './components/Toast';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAUpdateBanner } from './components/PWAUpdateBanner';
+import { PWAInstallPrompt } from './components/PWAInstallPrompt';
 import { usePWAUpdate } from './hooks/usePWAUpdate';
 import {
   BACK_PRIORITY,
@@ -585,6 +586,12 @@ export default function App() {
         if (cierresLastSyncedAtRef.current === 0 || ageMs >= 45_000) {
           void handleLoadCierresAndHistorial(activeKey);
         }
+        if (sectionId === 'historial_post_cierre') {
+          const lookupToSync = getAdminModulesNeedingSync(['acreedores', 'trabajadores']);
+          if (lookupToSync.length > 0) {
+            void handleSyncAdmin(activeKey, { modules: lookupToSync, showFeedback: false });
+          }
+        }
         return;
       }
 
@@ -1023,6 +1030,7 @@ export default function App() {
           onUpdate={updateNow}
           onDismiss={dismissUpdate}
         />
+        <PWAInstallPrompt suppressed={showBanner} hasBottomNav={false} />
       </>
     );
   }
@@ -1195,6 +1203,7 @@ export default function App() {
           onUpdate={updateNow}
           onDismiss={dismissUpdate}
         />
+        <PWAInstallPrompt suppressed={showBanner} hasBottomNav={true} />
       </div>
       </div>
     </BackNavigationProvider>

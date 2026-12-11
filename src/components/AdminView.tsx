@@ -66,6 +66,7 @@ import {
   useRegisterBackModal,
   useRegisterBackScreen,
 } from '../hooks/useBackNavigation';
+import { OFFICIAL_LOGO_URL } from '../utils/brandAssets';
 import { useAntiAutofillPassword } from '../hooks/useAntiAutofillPassword';
 
 interface AdminViewProps {
@@ -163,17 +164,10 @@ export const ADMIN_MENU_ITEMS: AdminMenuItem[] = [
     group: 'control',
   },
   {
-    id: 'password_usuario',
-    label: 'Contraseña de acceso',
-    icon: UserRoundCheck,
-    iconBadgeClass: 'bg-[#DBEAFE] text-[#2563EB]',
-    group: 'configuracion',
-  },
-  {
-    id: 'password_admin',
-    label: 'Contraseña de administrador',
+    id: 'passwords',
+    label: 'Contraseñas',
     icon: KeyRound,
-    iconBadgeClass: 'bg-[#FFE4E6] text-[#BE123C]',
+    iconBadgeClass: 'bg-[#DBEAFE] text-[#2563EB]',
     group: 'configuracion',
   },
   {
@@ -388,25 +382,25 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const userNewAutofill = useAntiAutofillPassword({
     value: userNewPass,
     onResetEmpty: () => setUserNewPass(''),
-    activeKey: `u-new-${Boolean(adminAuth)}-${activePasswordSection === 'password_usuario'}`,
+    activeKey: `u-new-${Boolean(adminAuth)}-${activePasswordSection === 'passwords'}`,
     disabled: userLoading,
   });
   const userConfirmAutofill = useAntiAutofillPassword({
     value: userConfirmPass,
     onResetEmpty: () => setUserConfirmPass(''),
-    activeKey: `u-conf-${Boolean(adminAuth)}-${activePasswordSection === 'password_usuario'}`,
+    activeKey: `u-conf-${Boolean(adminAuth)}-${activePasswordSection === 'passwords'}`,
     disabled: userLoading,
   });
   const adminNewAutofill = useAntiAutofillPassword({
     value: adminNewPass,
     onResetEmpty: () => setAdminNewPass(''),
-    activeKey: `a-new-${Boolean(adminAuth)}-${activePasswordSection === 'password_admin'}`,
+    activeKey: `a-new-${Boolean(adminAuth)}-${activePasswordSection === 'passwords'}`,
     disabled: adminLoading,
   });
   const adminConfirmAutofill = useAntiAutofillPassword({
     value: adminConfirmPass,
     onResetEmpty: () => setAdminConfirmPass(''),
-    activeKey: `a-conf-${Boolean(adminAuth)}-${activePasswordSection === 'password_admin'}`,
+    activeKey: `a-conf-${Boolean(adminAuth)}-${activePasswordSection === 'passwords'}`,
     disabled: adminLoading,
   });
 
@@ -509,7 +503,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
     try {
       const res = await changePassword(actionToken, 'usuario', userNewPass.trim());
       if (res.success) {
-        onSuccessToast('Contraseña de acceso actualizada.');
+        onSuccessToast('Contraseña de usuario actualizada.');
         setUserNewPass('');
         setUserConfirmPass('');
       } else if (res.error?.includes('Sesión') || res.error?.includes('token')) {
@@ -661,10 +655,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
           ? `${pendingCount} pendiente(s) de revisión`
           : `${postClosingHistory.length} evento(s)`;
       }
-      case 'password_usuario':
-        return 'Clave de operadores';
-      case 'password_admin':
-        return 'Clave administrativa';
+      case 'passwords':
+        return 'Usuario y administrador';
       case 'base_datos_sync':
         if (!isOnline) return 'Sin conexión';
         if (isAnySyncing) return 'Sincronizando...';
@@ -681,13 +673,16 @@ export const AdminView: React.FC<AdminViewProps> = ({
       <div className="min-h-[calc(100vh-8rem)] md:min-h-screen admin-glass-canvas flex items-center justify-center px-4 py-8">
         <div className="w-full max-w-md glass-panel rounded-3xl p-6 sm:p-7">
           <div className="text-center">
-            <div className="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-sky-50 border border-sky-200/80 text-blue-600 shadow-2xs mb-3">
-              <Shield className="h-7 w-7" />
+            <div className="inline-flex items-center justify-center px-2 py-1 mb-3">
+              <img
+                src={OFFICIAL_LOGO_URL}
+                alt="Tienda Ibnias"
+                className="h-10 w-auto object-contain block"
+                loading="eager"
+                decoding="async"
+              />
             </div>
-            <p className="text-[10px] font-bold tracking-[0.18em] uppercase text-[#8B1E2D]">
-              TIENDA IBNIAS
-            </p>
-            <h1 className="text-xl font-bold tracking-tight text-slate-900 mt-0.5">
+            <h1 className="text-xl font-bold tracking-tight text-slate-900">
               Administración
             </h1>
             <p className="mt-1 text-xs text-slate-500">
@@ -731,7 +726,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   placeholder="Ingrese su contraseña"
                   {...unlockAutofill.antiAutofillProps}
                   autoFocus
-                  className="w-full h-11 rounded-xl border border-slate-300/90 bg-white px-3.5 pr-11 text-sm font-medium text-slate-900 focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:outline-none transition"
+                  className="w-full h-11 rounded-xl border border-slate-300/90 bg-white px-3.5 pr-11 text-sm font-medium text-slate-900 focus:bg-white focus:border-[#D20201] focus:ring-2 focus:ring-[#D20201]/15 focus:outline-none transition"
                 />
                 <button
                   type="button"
@@ -748,7 +743,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               id="unlock-admin-btn"
               type="submit"
               disabled={unlockLoading}
-              className="w-full h-11 rounded-xl bg-[#1E40AF] hover:bg-[#1D4ED8] active:bg-[#1E3A8A] text-white font-semibold text-sm shadow-xs transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70"
+              className="w-full h-11 rounded-xl bg-[#D20201] hover:bg-[#B80201] active:bg-[#9E0101] text-white font-semibold text-sm shadow-xs transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70"
             >
               {unlockLoading ? (
                 <>
@@ -836,196 +831,213 @@ export const AdminView: React.FC<AdminViewProps> = ({
         <HistorialPostCierreModule
           items={postClosingHistory}
           loading={cierresLoading}
+          acreedores={adminData.acreedores}
+          deudas={adminData.deudas}
+          trabajadores={adminData.trabajadores}
           onRefresh={onRefreshCierres}
           onMarkContabilizado={onMarkPostClosingAccounted}
         />
       );
     }
 
-    if (sectionId === 'password_usuario') {
+    if (sectionId === 'passwords') {
       return (
-        <div className="glass-panel rounded-2xl p-4 sm:p-6 max-w-xl">
-          <div className="flex items-center gap-3 pb-3.5 border-b border-slate-200/70">
-            <div className="h-9 w-9 rounded-xl bg-[#DBEAFE] text-[#2563EB] flex items-center justify-center shrink-0">
-              <UserRoundCheck className="h-4 w-4" strokeWidth={2} />
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-slate-900">Contraseña de acceso</h2>
-              <p className="text-xs text-slate-500">Clave de inicio de sesión para operadores</p>
-            </div>
-          </div>
-
-          <form onSubmit={handleChangeUserPassword} className="mt-4 space-y-3.5" autoComplete="off">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div data-admin-passwords-section="true" className="space-y-4 max-w-xl">
+          {/* 1. Contraseña de usuario */}
+          <div className="glass-panel rounded-2xl p-4 sm:p-5">
+            <div className="flex items-center gap-3 pb-3 border-b border-slate-200/70">
+              <div className="h-9 w-9 rounded-xl bg-[#DBEAFE] text-[#2563EB] flex items-center justify-center shrink-0">
+                <UserRoundCheck className="h-4 w-4" strokeWidth={2} />
+              </div>
               <div>
-                <label
-                  htmlFor="admin-user-pass-new"
-                  className="block text-xs font-semibold text-slate-700 mb-1"
-                >
-                  Nueva contraseña
-                </label>
-                <div className="relative">
+                <h2 className="text-sm sm:text-base font-bold text-slate-900">
+                  Contraseña de usuario
+                </h2>
+                <p className="text-xs text-slate-500">Clave de inicio de sesión para operadores</p>
+              </div>
+            </div>
+
+            <form
+              onSubmit={handleChangeUserPassword}
+              className="mt-4 space-y-3.5"
+              autoComplete="off"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="admin-user-pass-new"
+                    className="block text-xs font-semibold text-slate-700 mb-1"
+                  >
+                    Nueva contraseña
+                  </label>
+                  <div className="relative">
+                    <input
+                      ref={userNewAutofill.inputRef}
+                      id="admin-user-pass-new"
+                      name="ibnias_operator_pass_new"
+                      type={showUserPass ? 'text' : 'password'}
+                      value={userNewPass}
+                      onChange={(e) => {
+                        userNewAutofill.markUserInteraction();
+                        setUserNewPass(e.target.value);
+                      }}
+                      placeholder="Nueva contraseña"
+                      required
+                      {...userNewAutofill.antiAutofillProps}
+                      className="w-full h-10 rounded-xl border border-slate-300/90 bg-white px-3 pr-9 text-sm font-medium text-slate-900 focus:bg-white focus:border-[#D20201] focus:ring-2 focus:ring-[#D20201]/15 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowUserPass((v) => !v)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      aria-label="Mostrar u ocultar contraseña de usuario"
+                    >
+                      {showUserPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="admin-user-pass-confirm"
+                    className="block text-xs font-semibold text-slate-700 mb-1"
+                  >
+                    Confirmar contraseña
+                  </label>
                   <input
-                    ref={userNewAutofill.inputRef}
-                    id="admin-user-pass-new"
-                    name="ibnias_operator_pass_new"
+                    ref={userConfirmAutofill.inputRef}
+                    id="admin-user-pass-confirm"
+                    name="ibnias_operator_pass_confirm"
                     type={showUserPass ? 'text' : 'password'}
-                    value={userNewPass}
+                    value={userConfirmPass}
                     onChange={(e) => {
-                      userNewAutofill.markUserInteraction();
-                      setUserNewPass(e.target.value);
+                      userConfirmAutofill.markUserInteraction();
+                      setUserConfirmPass(e.target.value);
                     }}
-                    placeholder="Nueva contraseña"
+                    placeholder="Repita la contraseña"
                     required
-                    {...userNewAutofill.antiAutofillProps}
-                    className="w-full h-10 rounded-xl border border-slate-300/90 bg-white px-3 pr-9 text-sm font-medium text-slate-900 focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:outline-none"
+                    {...userConfirmAutofill.antiAutofillProps}
+                    className="w-full h-10 rounded-xl border border-slate-300/90 bg-white px-3 text-sm font-medium text-slate-900 focus:bg-white focus:border-[#D20201] focus:ring-2 focus:ring-[#D20201]/15 focus:outline-none"
                   />
-                  <button
-                    type="button"
-                    onClick={() => setShowUserPass((v) => !v)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                    aria-label="Mostrar u ocultar contraseña"
-                  >
-                    {showUserPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
                 </div>
               </div>
 
-              <div>
-                <label
-                  htmlFor="admin-user-pass-confirm"
-                  className="block text-xs font-semibold text-slate-700 mb-1"
-                >
-                  Confirmar contraseña
-                </label>
-                <input
-                  ref={userConfirmAutofill.inputRef}
-                  id="admin-user-pass-confirm"
-                  name="ibnias_operator_pass_confirm"
-                  type={showUserPass ? 'text' : 'password'}
-                  value={userConfirmPass}
-                  onChange={(e) => {
-                    userConfirmAutofill.markUserInteraction();
-                    setUserConfirmPass(e.target.value);
-                  }}
-                  placeholder="Repita la contraseña"
-                  required
-                  {...userConfirmAutofill.antiAutofillProps}
-                  className="w-full h-10 rounded-xl border border-slate-300/90 bg-white px-3 text-sm font-medium text-slate-900 focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <button
-              id="btn-cambiar-pass-usuario"
-              type="submit"
-              disabled={userLoading}
-              className="w-full sm:w-auto px-5 h-10 rounded-xl bg-[#1E40AF] hover:bg-[#1D4ED8] text-white font-semibold text-xs sm:text-sm transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70"
-            >
-              {userLoading ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Actualizando...</span>
-                </>
-              ) : (
-                <span>Guardar cambios</span>
-              )}
-            </button>
-          </form>
-        </div>
-      );
-    }
-
-    if (sectionId === 'password_admin') {
-      return (
-        <div className="glass-panel rounded-2xl p-4 sm:p-6 max-w-xl">
-          <div className="flex items-center gap-3 pb-3.5 border-b border-slate-200/70">
-            <div className="h-9 w-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
-              <KeyRound className="h-4 w-4" />
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-slate-900">Contraseña de administrador</h2>
-              <p className="text-xs text-slate-500">Clave de acceso a Administración y edición</p>
-            </div>
+              <button
+                id="btn-cambiar-pass-usuario"
+                type="submit"
+                disabled={userLoading}
+                className="w-full sm:w-auto px-5 h-10 rounded-xl bg-[#D20201] hover:bg-[#B80201] active:bg-[#9E0101] text-white font-semibold text-xs sm:text-sm transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70"
+              >
+                {userLoading ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Actualizando...</span>
+                  </>
+                ) : (
+                  <span>Guardar cambios</span>
+                )}
+              </button>
+            </form>
           </div>
 
-          <form onSubmit={handleChangeAdminPassword} className="mt-4 space-y-3.5" autoComplete="off">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label
-                  htmlFor="admin-master-pass-new"
-                  className="block text-xs font-semibold text-slate-700 mb-1"
-                >
-                  Nueva contraseña
-                </label>
-                <div className="relative">
-                  <input
-                    ref={adminNewAutofill.inputRef}
-                    id="admin-master-pass-new"
-                    name="ibnias_admin_pass_new"
-                    type={showAdminPass ? 'text' : 'password'}
-                    value={adminNewPass}
-                    onChange={(e) => {
-                      adminNewAutofill.markUserInteraction();
-                      setAdminNewPass(e.target.value);
-                    }}
-                    placeholder="Nueva clave"
-                    required
-                    {...adminNewAutofill.antiAutofillProps}
-                    className="w-full h-10 rounded-xl border border-slate-300/90 bg-white px-3 pr-9 text-sm font-medium text-slate-900 focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowAdminPass((v) => !v)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                    aria-label="Mostrar u ocultar contraseña"
-                  >
-                    {showAdminPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
+          {/* 2. Contraseña de administrador */}
+          <div className="glass-panel rounded-2xl p-4 sm:p-5">
+            <div className="flex items-center gap-3 pb-3 border-b border-slate-200/70">
+              <div className="h-9 w-9 rounded-xl bg-[#FFF2F2] text-[#D20201] flex items-center justify-center shrink-0">
+                <KeyRound className="h-4 w-4" strokeWidth={2} />
               </div>
-
               <div>
-                <label
-                  htmlFor="admin-master-pass-confirm"
-                  className="block text-xs font-semibold text-slate-700 mb-1"
-                >
-                  Confirmar contraseña
-                </label>
-                <input
-                  ref={adminConfirmAutofill.inputRef}
-                  id="admin-master-pass-confirm"
-                  name="ibnias_admin_pass_confirm"
-                  type={showAdminPass ? 'text' : 'password'}
-                  value={adminConfirmPass}
-                  onChange={(e) => {
-                    adminConfirmAutofill.markUserInteraction();
-                    setAdminConfirmPass(e.target.value);
-                  }}
-                  placeholder="Repita la clave"
-                  required
-                  {...adminConfirmAutofill.antiAutofillProps}
-                  className="w-full h-10 rounded-xl border border-slate-300/90 bg-white px-3 text-sm font-medium text-slate-900 focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:outline-none"
-                />
+                <h2 className="text-sm sm:text-base font-bold text-slate-900">
+                  Contraseña de administrador
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Clave de acceso a Administración y edición
+                </p>
               </div>
             </div>
 
-            <button
-              id="btn-cambiar-pass-admin"
-              type="submit"
-              disabled={adminLoading}
-              className="w-full sm:w-auto px-5 h-10 rounded-xl bg-[#1E40AF] hover:bg-[#1D4ED8] text-white font-semibold text-xs sm:text-sm transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70"
+            <form
+              onSubmit={handleChangeAdminPassword}
+              className="mt-4 space-y-3.5"
+              autoComplete="off"
             >
-              {adminLoading ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Actualizando...</span>
-                </>
-              ) : (
-                <span>Guardar cambios</span>
-              )}
-            </button>
-          </form>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="admin-master-pass-new"
+                    className="block text-xs font-semibold text-slate-700 mb-1"
+                  >
+                    Nueva contraseña
+                  </label>
+                  <div className="relative">
+                    <input
+                      ref={adminNewAutofill.inputRef}
+                      id="admin-master-pass-new"
+                      name="ibnias_admin_pass_new"
+                      type={showAdminPass ? 'text' : 'password'}
+                      value={adminNewPass}
+                      onChange={(e) => {
+                        adminNewAutofill.markUserInteraction();
+                        setAdminNewPass(e.target.value);
+                      }}
+                      placeholder="Nueva clave"
+                      required
+                      {...adminNewAutofill.antiAutofillProps}
+                      className="w-full h-10 rounded-xl border border-slate-300/90 bg-white px-3 pr-9 text-sm font-medium text-slate-900 focus:bg-white focus:border-[#D20201] focus:ring-2 focus:ring-[#D20201]/15 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowAdminPass((v) => !v)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      aria-label="Mostrar u ocultar contraseña de administrador"
+                    >
+                      {showAdminPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="admin-master-pass-confirm"
+                    className="block text-xs font-semibold text-slate-700 mb-1"
+                  >
+                    Confirmar contraseña
+                  </label>
+                  <input
+                    ref={adminConfirmAutofill.inputRef}
+                    id="admin-master-pass-confirm"
+                    name="ibnias_admin_pass_confirm"
+                    type={showAdminPass ? 'text' : 'password'}
+                    value={adminConfirmPass}
+                    onChange={(e) => {
+                      adminConfirmAutofill.markUserInteraction();
+                      setAdminConfirmPass(e.target.value);
+                    }}
+                    placeholder="Repita la clave"
+                    required
+                    {...adminConfirmAutofill.antiAutofillProps}
+                    className="w-full h-10 rounded-xl border border-slate-300/90 bg-white px-3 text-sm font-medium text-slate-900 focus:bg-white focus:border-[#D20201] focus:ring-2 focus:ring-[#D20201]/15 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <button
+                id="btn-cambiar-pass-admin"
+                type="submit"
+                disabled={adminLoading}
+                className="w-full sm:w-auto px-5 h-10 rounded-xl bg-[#D20201] hover:bg-[#B80201] active:bg-[#9E0101] text-white font-semibold text-xs sm:text-sm transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70"
+              >
+                {adminLoading ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Actualizando...</span>
+                  </>
+                ) : (
+                  <span>Guardar cambios</span>
+                )}
+              </button>
+            </form>
+          </div>
         </div>
       );
     }
@@ -1239,7 +1251,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               type="button"
               onClick={() => void handleSyncAllNow()}
               disabled={isAnySyncing || !isOnline}
-              className="h-10 px-4 rounded-xl bg-[#1E40AF] hover:bg-[#1D4ED8] text-white text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-55 whitespace-nowrap"
+              className="h-10 px-4 rounded-xl bg-[#D20201] hover:bg-[#B80201] active:bg-[#9E0101] text-white text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-55 whitespace-nowrap"
             >
               {isAnySyncing ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -1369,7 +1381,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               className="shrink-0 h-13 px-6 bg-white border-b border-slate-200 flex items-center justify-between gap-4 z-40"
             >
               <div className="flex items-center gap-2.5">
-                <span className="h-2 w-2 rounded-full bg-[#8B1E2D]" aria-hidden="true" />
+                <span className="h-2 w-2 rounded-full bg-[#D20201]" aria-hidden="true" />
                 <h1 className="text-base font-bold tracking-tight text-slate-900">
                   Administración
                 </h1>
@@ -1404,9 +1416,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             key={item.id}
                             type="button"
                             onClick={() => handleSelectSection(item.id)}
-                            className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                            className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D20201] ${
                               active
-                                ? 'bg-sky-50/95 text-slate-950 border border-sky-200/80 shadow-2xs'
+                                ? 'bg-[#FFF2F2] text-[#D20201] border border-[#FBC5C5] shadow-2xs'
                                 : 'text-slate-800 hover:bg-slate-50 hover:text-slate-950 border border-transparent'
                             }`}
                           >
@@ -1415,7 +1427,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             >
                               <Icon className="h-4 w-4" strokeWidth={2} />
                             </div>
-                            <span className="text-[13px] font-semibold leading-snug text-slate-900">
+                            <span
+                              className={`text-[13px] font-semibold leading-snug ${
+                                active ? 'text-[#D20201]' : 'text-slate-900'
+                              }`}
+                            >
                               {item.label}
                             </span>
                           </button>
@@ -1455,7 +1471,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               className="shrink-0 h-12 px-3.5 sm:px-5 bg-white border-b border-slate-200 flex items-center justify-between gap-2 z-40"
             >
               <div className="flex items-center gap-2 min-w-0">
-                <span className="h-2 w-2 rounded-full bg-[#8B1E2D] shrink-0" aria-hidden="true" />
+                <span className="h-2 w-2 rounded-full bg-[#D20201] shrink-0" aria-hidden="true" />
                 <h1 className="text-base font-bold tracking-tight text-slate-900 truncate">
                   Administración
                 </h1>

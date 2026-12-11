@@ -167,7 +167,7 @@ describe('3, 4, 5 & 6. Botones compactos ~36px, listas compactas, detalle unific
     assert.match(html, /w-auto h-9 px-3/);
     assert.match(html, /border-\[#BBD8C6\].*text-\[#15803D\]/);
     assert.match(html, /border-\[#E5BFC2\].*text-\[#B91C1C\]/);
-    assert.match(html, /border-\[#1E40AF\] bg-\[#1E40AF\]/);
+    assert.match(html, /border-\[#D20201\] bg-\[#D20201\]/);
   });
 
   it('AdminView reemplaza el candado superior por botón blanco cuadrado con icono X rojo (#DC2626)', () => {
@@ -274,13 +274,13 @@ describe('7, 8, 9 & 10. Navegación Back centralizada, prioridad LIFO, modal de 
 });
 
 describe('11–16. Paleta semántica, valores iniciales de Registrar pago / Nueva deuda y sin botones duplicados', () => {
-  it('ADMIN_FIN_TONE y ADMIN_BTN_PRIMARY usan #881337, #15803D, #1E40AF, #64748B y #B45309', () => {
-    assert.equal(ADMIN_FIN_TONE.pendingText, 'text-[#881337]');
+  it('ADMIN_FIN_TONE y ADMIN_BTN_PRIMARY usan rojo institucional #D20201, #15803D, #1E40AF, #64748B y #B45309', () => {
+    assert.equal(ADMIN_FIN_TONE.pendingText, 'text-[#D20201]');
     assert.equal(ADMIN_FIN_TONE.salesText, 'text-[#15803D]');
     assert.equal(ADMIN_FIN_TONE.infoText, 'text-[#1E40AF]');
     assert.equal(ADMIN_FIN_TONE.zeroText, 'text-[#64748B]');
     assert.equal(ADMIN_FIN_TONE.warningText, 'text-[#B45309]');
-    assert.match(ADMIN_BTN_PRIMARY, /bg-\[#1E40AF\]/);
+    assert.match(ADMIN_BTN_PRIMARY, /bg-\[#D20201\]/);
   });
 
   it('Registrar pago y Nueva deuda inician vacíos desde la vista general y deshabilitan guardado hasta completar', () => {

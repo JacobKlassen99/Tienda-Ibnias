@@ -153,7 +153,7 @@ describe('1. Encabezados fijos opacos en pantallas y tablas', () => {
 
   it('Navbar móvil usa fondo opaco z-40 y AdminView separa franjas fijas de nivel 1 y 2 fuera del scroll', () => {
     const navbarSrc = readSource('src/components/Navbar.tsx');
-    assert.match(navbarSrc, /sticky top-0 z-40 md:hidden shrink-0 bg-wine-900 text-white/);
+    assert.match(navbarSrc, /sticky top-0 z-40 md:hidden shrink-0 bg-white text-slate-900/);
     const adminViewSrc = readSource('src/components/AdminView.tsx');
     assert.match(adminViewSrc, /id="admin-desktop-topbar"/);
     assert.match(adminViewSrc, /id="admin-mobile-topbar"/);
@@ -271,7 +271,7 @@ describe('3, 4 y 6. Unificación de fichas de préstamos, iconos y nombres de cl
     assert.match(src, /acreedorPagosOpen/);
     assert.match(src, /<FileText className="h-4 w-4 shrink-0 text-\[#1E40AF\]" \/>/);
     assert.match(src, /<History className="h-4 w-4 shrink-0 text-violet-600" \/>/);
-    assert.match(src, /<Plus className="h-4 w-4 shrink-0 text-\[#(?:B91C1C|881337)\]" \/>/);
+    assert.match(src, /<Plus className="h-4 w-4 shrink-0 text-\[#(?:D20201|B91C1C|881337)\]" \/>/);
     assert.match(src, /<Wallet className="h-4 w-4 shrink-0 text-white" \/>/);
     assert.doesNotMatch(src, /Edit3/);
   });
@@ -361,14 +361,14 @@ describe('5. Ajustes puntuales del recibo de pago de planes (plan-loan)', () => 
     assert.ok(sigIdx > totalIdx, 'Firmas deben aparecer debajo del total');
     assert.match(
       html,
-      /data-plan-receipt-signatures="true"[^>]*class="[^"]*mt-16[^"]*grid-cols-2/
+      /data-plan-receipt-signatures="true"[^>]*class="[^"]*mt-\[25mm\][^"]*grid-cols-2/
     );
   });
 });
 
 describe('7 y 8. Menú lateral reorganizado en 3 grupos e iconos/colores exactos', () => {
-  it('Define exactamente 9 accesos agrupados en GESTIÓN ADMINISTRATIVA, CONTROL CONTABLE y CONFIGURACIÓN', () => {
-    assert.equal(ADMIN_MENU_ITEMS.length, 9);
+  it('Define exactamente 8 accesos agrupados en GESTIÓN ADMINISTRATIVA, CONTROL CONTABLE y CONFIGURACIÓN (Contraseñas consolidado)', () => {
+    assert.equal(ADMIN_MENU_ITEMS.length, 8);
 
     const gestion = ADMIN_MENU_ITEMS.filter((i) => i.group === 'gestion').map((i) => i.label);
     const control = ADMIN_MENU_ITEMS.filter((i) => i.group === 'control').map((i) => i.label);
@@ -381,14 +381,10 @@ describe('7 y 8. Menú lateral reorganizado en 3 grupos e iconos/colores exactos
       'Reportes administrativos',
     ]);
     assert.deepEqual(control, ['Cierre mensual', 'Historial posterior al cierre']);
-    assert.deepEqual(config, [
-      'Contraseña de acceso',
-      'Contraseña de administrador',
-      'Base de datos',
-    ]);
+    assert.deepEqual(config, ['Contraseñas', 'Base de datos']);
   });
 
-  it('Aplica los colores hexadecimales exactos y UserRoundCheck para Contraseña de acceso', () => {
+  it('Aplica los colores hexadecimales exactos y KeyRound para Contraseñas consolidado', () => {
     const byId = new Map(ADMIN_MENU_ITEMS.map((item) => [item.id, item]));
 
     assert.equal(byId.get('cuentas_por_pagar')?.iconBadgeClass, 'bg-[#E0F2FE] text-[#087EA4]');
@@ -403,14 +399,16 @@ describe('7 y 8. Menú lateral reorganizado en 3 grupos e iconos/colores exactos
       byId.get('historial_post_cierre')?.iconBadgeClass,
       'bg-[#E0E7FF] text-[#4F46E5]'
     );
-    assert.equal(byId.get('password_usuario')?.iconBadgeClass, 'bg-[#DBEAFE] text-[#2563EB]');
-    assert.equal(byId.get('password_admin')?.iconBadgeClass, 'bg-[#FFE4E6] text-[#BE123C]');
+    assert.equal(byId.get('passwords')?.iconBadgeClass, 'bg-[#DBEAFE] text-[#2563EB]');
     assert.equal(byId.get('base_datos_sync')?.iconBadgeClass, 'bg-[#CCFBF1] text-[#0D9488]');
 
     const adminViewSrc = readSource('src/components/AdminView.tsx');
     assert.match(adminViewSrc, /GESTIÓN ADMINISTRATIVA/);
     assert.match(adminViewSrc, /CONTROL CONTABLE/);
     assert.match(adminViewSrc, /CONFIGURACIÓN/);
-    assert.match(adminViewSrc, /icon:\s*UserRoundCheck/);
+    assert.match(adminViewSrc, /id:\s*'passwords'/);
+    assert.match(adminViewSrc, /label:\s*'Contraseñas'/);
+    assert.match(adminViewSrc, /Contraseña de usuario/);
+    assert.match(adminViewSrc, /Contraseña de administrador/);
   });
 });

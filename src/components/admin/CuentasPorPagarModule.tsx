@@ -64,6 +64,8 @@ import {
   formatExchangeRate,
   formatInputOnBlur,
   formatNumber,
+  formatReceiptBs,
+  formatReceiptCurrency,
   formatUsd,
   getLocalTodayISO,
   getMonthName,
@@ -764,8 +766,13 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
         detalleUsuario,
         observacionUsuario,
       } = params;
-      const cleanConcepto = cleanTechnicalNormalDetail(detalleUsuario);
+      const cleanDetalle = cleanTechnicalNormalDetail(detalleUsuario);
       const cleanObs = cleanTechnicalNormalObservacion(observacionUsuario);
+      const conceptoNormal = 'Pagado';
+      const detalleCol =
+        cleanDetalle && cleanDetalle.toLowerCase() !== conceptoNormal.toLowerCase()
+          ? cleanDetalle
+          : '—';
       const showExchange = moneda === 'USD' || (tipoCambio > 0 && tipoCambio !== 1);
       const equivBs =
         moneda === 'USD' ? calcUsdEquivalentBs(importePagado, tipoCambio) : importePagado;
@@ -780,22 +787,23 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
           receiptLayout: 'normal-loan',
           metaLines: [
             { label: 'Cliente', value: acreedor?.Nombre || '—' },
-            ...(cleanConcepto ? [{ label: 'Concepto', value: cleanConcepto }] : []),
             { label: 'Método de pago', value: String(metodoPago || 'Efectivo') },
           ],
           detailRows: [],
           normalBalanceColumns: {
             fecha: formatDateES(fecha),
-            saldoAnterior: formatCurrency(saldoAnterior, moneda),
-            importePagado: formatCurrency(importePagado, moneda),
-            saldoRestante: formatCurrency(saldoRestante, moneda),
+            concepto: conceptoNormal,
+            detalle: detalleCol,
+            saldoAnterior: formatReceiptCurrency(saldoAnterior, moneda),
+            importePagado: formatReceiptCurrency(importePagado, moneda),
+            saldoRestante: formatReceiptCurrency(saldoRestante, moneda),
           },
           totalLabel: 'TOTAL PAGADO',
-          totalValue: formatCurrency(importePagado, moneda),
+          totalValue: formatReceiptCurrency(importePagado, moneda),
           exchangeLines: showExchange
             ? [
                 { label: 'TC', value: formatExchangeRate(tipoCambio) },
-                { label: 'Equiv. Bs', value: formatBs(equivBs) },
+                { label: 'Equiv. Bs', value: formatReceiptBs(equivBs) },
               ]
             : undefined,
         },
@@ -845,7 +853,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
       const exchangeLines = showExchange
         ? [
             { label: 'TC', value: formatExchangeRate(pago.TipoCambio) },
-            { label: 'Equiv. Bs', value: formatBs(equivBs) },
+            { label: 'Equiv. Bs', value: formatReceiptBs(equivBs) },
           ]
         : undefined;
 
@@ -856,11 +864,15 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
             ? `${baseDeudaNombre} — Pago extraordinario`
             : `${baseDeudaNombre} — ${scheduledLabel || 'Cuota'}`;
         const manualDetalle = (pago.Detalle || '').trim();
+        const lowerManual = manualDetalle.toLowerCase();
         const showManualDetalle =
           manualDetalle !== '' &&
-          manualDetalle.toLowerCase() !== 'pago de deuda' &&
+          lowerManual !== 'pago de deuda' &&
           !/^pago cuota #\d+$/i.test(manualDetalle) &&
-          manualDetalle.toLowerCase() !== 'pago extraordinario';
+          lowerManual !== 'pago extraordinario' &&
+          lowerManual !== conceptoPlan.toLowerCase() &&
+          lowerManual !== baseDeudaNombre.toLowerCase() &&
+          lowerManual !== (scheduledLabel || '').toLowerCase();
 
         return {
           format: 'half-a4',
@@ -872,19 +884,20 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
             receiptLayout: 'plan-loan',
             metaLines: [
               { label: 'Cliente', value: resolvedAcreedor?.Nombre || '—' },
-              { label: 'Concepto', value: conceptoPlan },
-              ...(showManualDetalle ? [{ label: 'Detalle', value: manualDetalle }] : []),
               { label: 'Método de pago', value: String(pago.MetodoPago || '—') },
             ],
             detailRows: [],
             planBreakdownColumns: {
-              saldoAnterior: formatCurrency(pago.SaldoAnterior, pago.Moneda),
-              interes: formatCurrency(pago.Interes, pago.Moneda),
-              capital: formatCurrency(pago.Capital, pago.Moneda),
-              saldoPendiente: formatCurrency(pago.SaldoRestante, pago.Moneda),
+              fecha: formatDateES(pago.FechaReal),
+              concepto: conceptoPlan,
+              detalle: showManualDetalle ? manualDetalle : '—',
+              saldoAnterior: formatReceiptCurrency(pago.SaldoAnterior, pago.Moneda),
+              interes: formatReceiptCurrency(pago.Interes, pago.Moneda),
+              capital: formatReceiptCurrency(pago.Capital, pago.Moneda),
+              saldoPendiente: formatReceiptCurrency(pago.SaldoRestante, pago.Moneda),
             },
-            totalLabel: 'Total Pagado',
-            totalValue: formatCurrency(pago.ImportePago, pago.Moneda),
+            totalLabel: 'TOTAL PAGADO',
+            totalValue: formatReceiptCurrency(pago.ImportePago, pago.Moneda),
             exchangeLines,
           },
           notes: pago.Observacion,
@@ -4306,7 +4319,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
             <div className="px-3.5 py-2.5 border-b border-slate-200 bg-slate-50/70 rounded-t-2xl grid grid-cols-3 gap-2.5">
               <div>
                 <p className="text-[11px] text-slate-500">Total préstamos</p>
-                <p className="text-sm font-bold text-[#881337] tabular-nums whitespace-nowrap">
+                <p className="text-sm font-bold text-[#D20201] tabular-nums whitespace-nowrap">
                   {formatCurrency(ledger.totalPrestamos, targetMoneda)}
                 </p>
               </div>
@@ -4381,7 +4394,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                             {formatDateES(r.fecha)}
                           </td>
                           <td className="py-2 px-2.5 font-medium text-slate-800">{r.detalle}</td>
-                          <td className="py-2 px-2.5 text-right tabular-nums whitespace-nowrap font-semibold text-[#881337]">
+                          <td className="py-2 px-2.5 text-right tabular-nums whitespace-nowrap font-semibold text-[#D20201]">
                             {r.prestamo !== null ? formatCurrency(r.prestamo, targetMoneda) : '—'}
                           </td>
                           <td className="py-2 px-2.5 text-right tabular-nums whitespace-nowrap font-semibold text-[#15803D]">
@@ -4409,7 +4422,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                         <td className="py-2.5 px-2.5 text-slate-500 font-semibold">
                           {ledger.rows.length} mov.
                         </td>
-                        <td className="py-2.5 px-2.5 text-right tabular-nums whitespace-nowrap text-[#881337]">
+                        <td className="py-2.5 px-2.5 text-right tabular-nums whitespace-nowrap text-[#D20201]">
                           {formatCurrency(ledger.totalPrestamos, targetMoneda)}
                         </td>
                         <td className="py-2.5 px-2.5 text-right tabular-nums whitespace-nowrap text-[#15803D]">
@@ -4450,7 +4463,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                         </span>
                         <span
                           className={`text-xs font-bold tabular-nums whitespace-nowrap ${
-                            r.prestamo !== null ? 'text-[#881337]' : 'text-[#15803D]'
+                            r.prestamo !== null ? 'text-[#D20201]' : 'text-[#15803D]'
                           }`}
                         >
                           {r.prestamo !== null
@@ -4710,9 +4723,9 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
               <button
                 type="button"
                 onClick={() => openNewDeuda(acreedor.ID)}
-                className="h-9 px-2.5 rounded-xl border border-[#E5BFC2] bg-white hover:bg-rose-50/70 text-[#881337] text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap touch-manipulation cursor-pointer transition"
+                className="h-9 px-2.5 rounded-xl border border-[#FBC5C5] bg-white hover:bg-[#FFF2F2] text-[#D20201] text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap touch-manipulation cursor-pointer transition"
               >
-                <Plus className="h-4 w-4 shrink-0 text-[#881337]" />
+                <Plus className="h-4 w-4 shrink-0 text-[#D20201]" />
                 <span>Nueva deuda</span>
               </button>
 
@@ -4746,19 +4759,19 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
           </div>
         </div>
 
-        {/* Sección Deudas (fondo rosado suave #F9EEF0, acento #881337) */}
+        {/* Sección Deudas (fondo rojo suave #FFF2F2, acento #D20201) */}
         <div
           data-client-section="deudas"
           className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden shadow-xs"
         >
-          <div className="px-3.5 py-2.5 border-b border-rose-200/70 bg-[#F9EEF0] flex items-center justify-between gap-2">
+          <div className="px-3.5 py-2.5 border-b border-[#FBC5C5]/80 bg-[#FFF2F2] flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
-              <ArrowDownLeft className="h-3.5 w-3.5 text-[#881337] shrink-0" />
-              <h3 className="text-xs font-bold uppercase tracking-wide text-[#881337]">
+              <ArrowDownLeft className="h-3.5 w-3.5 text-[#D20201] shrink-0" />
+              <h3 className="text-xs font-bold uppercase tracking-wide text-[#D20201]">
                 DEUDAS ({deudasAcr.length})
               </h3>
             </div>
-            <span className="text-xs font-bold text-[#881337] tabular-nums whitespace-nowrap">
+            <span className="text-xs font-bold text-[#D20201] tabular-nums whitespace-nowrap">
               {formatCurrencyPair(totalPrestadoBs, totalPrestadoUsd)}
             </span>
           </div>
@@ -4792,7 +4805,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                       </p>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-xs sm:text-sm font-bold leading-tight tabular-nums whitespace-nowrap text-[#881337]">
+                      <span className="text-xs sm:text-sm font-bold leading-tight tabular-nums whitespace-nowrap text-[#D20201]">
                         {formatCurrency(d.CapitalInicial, d.Moneda)}
                       </span>
                       <ChevronRight className="h-4 w-4 text-slate-400" />
@@ -5627,7 +5640,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                 title: 'Préstamos',
                 meta: `${activePlanDebts.length} plan${activePlanDebts.length === 1 ? '' : 'es'} · ${normalLoanClientGroups.length} cliente${normalLoanClientGroups.length === 1 ? '' : 's'} normales`,
                 icon: <CalendarClock />,
-                iconColorClass: 'text-[#881337]',
+                iconColorClass: 'text-[#D20201]',
                 onClick: () => {
                   setActiveSection('planes');
                   scrollAdminToTop();

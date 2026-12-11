@@ -147,8 +147,7 @@ export type AdminSectionId =
   | 'reportes_administrativos'
   | 'cierre_mensual'
   | 'historial_post_cierre'
-  | 'password_usuario'
-  | 'password_admin'
+  | 'passwords'
   | 'base_datos_sync';
 
 // --- Sincronización por versiones ---

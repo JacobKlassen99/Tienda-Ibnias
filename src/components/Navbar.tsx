@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Store,
   Shield,
   User,
   LogOut,
@@ -11,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { ActiveTab, UserRole } from '../types';
+import { OFFICIAL_LOGO_URL } from '../utils/brandAssets';
 import { PWAInstallButton } from './PWAInstallButton';
 import { useRegisterBackModal } from '../hooks/useBackNavigation';
 
@@ -55,20 +55,19 @@ export const Navbar: React.FC<NavbarProps> = ({
         className="no-print hidden md:flex fixed inset-y-0 left-0 z-30 w-64 flex-col bg-white/92 backdrop-blur-xl border-r border-slate-200/90 shadow-[4px_0_24px_-16px_rgba(15,23,42,0.12)]"
       >
         {/* Brand Identity */}
-        <div className="px-5 pt-6 pb-5 border-b border-slate-100">
-          <div className="flex items-center gap-3">
-            <div className="h-11 w-11 rounded-2xl bg-gradient-to-br from-wine-600 to-wine-800 flex items-center justify-center shadow-md shadow-wine-800/25 ring-1 ring-wine-900/10 shrink-0">
-              <Store className="h-6 w-6 text-white" />
-            </div>
-            <div className="min-w-0">
-              <span className="block text-base font-black tracking-wide text-slate-900 uppercase leading-tight truncate">
-                Tienda Ibnias
-              </span>
-              <span className="block text-[11px] font-medium text-slate-500 mt-0.5 truncate">
-                Gestión administrativa
-              </span>
-            </div>
+        <div className="px-4 pt-5 pb-4 border-b border-slate-100">
+          <div className="py-1 flex items-center justify-center">
+            <img
+              src={OFFICIAL_LOGO_URL}
+              alt="Tienda Ibnias"
+              className="h-10 w-auto max-w-full object-contain block"
+              loading="eager"
+              decoding="async"
+            />
           </div>
+          <span className="block text-[11px] font-medium text-slate-500 mt-1.5 text-center truncate">
+            Gestión administrativa
+          </span>
         </div>
 
         {/* Navigation Links */}
@@ -150,25 +149,26 @@ export const Navbar: React.FC<NavbarProps> = ({
       {/* =====================================================================
           MOBILE: COMPACT HEADER (< md, NO DUPLICATE NAVIGATION)
          ===================================================================== */}
-      <header className="no-print sticky top-0 z-40 md:hidden shrink-0 bg-wine-900 text-white shadow-sm border-b border-wine-800">
+      <header className="no-print sticky top-0 z-40 md:hidden shrink-0 bg-white text-slate-900 shadow-2xs border-b border-slate-200">
         <div className="px-3.5 h-14 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-wine-500 to-wine-700 flex items-center justify-center shadow-sm ring-1 ring-white/25 shrink-0">
-              <Store className="h-5 w-5 text-white" />
+            <div className="h-9 flex items-center justify-center shrink-0">
+              <img
+                src={OFFICIAL_LOGO_URL}
+                alt="Tienda Ibnias"
+                className="h-7 w-auto object-contain block"
+                loading="eager"
+                decoding="async"
+              />
             </div>
-            <div className="min-w-0">
-              <span className="block text-sm font-black tracking-wide uppercase leading-tight text-white truncate">
-                Tienda Ibnias
-              </span>
-              <span className="flex items-center gap-1 text-[11px] text-wine-100/90 leading-tight">
-                {role === 'admin' ? (
-                  <Shield className="h-3 w-3 shrink-0" />
-                ) : (
-                  <User className="h-3 w-3 shrink-0" />
-                )}
-                <span className="truncate">{roleLabel}</span>
-              </span>
-            </div>
+            <span className="flex items-center gap-1 text-[11px] font-medium text-slate-500 leading-tight min-w-0 border-l border-slate-200 pl-2">
+              {role === 'admin' ? (
+                <Shield className="h-3 w-3 shrink-0 text-wine-700" />
+              ) : (
+                <User className="h-3 w-3 shrink-0 text-slate-400" />
+              )}
+              <span className="truncate">{roleLabel}</span>
+            </span>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
@@ -177,7 +177,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               id="mobile-logout-btn"
               type="button"
               onClick={() => setConfirmLogoutOpen(true)}
-              className="h-10 w-10 rounded-xl flex items-center justify-center text-wine-100 hover:text-white hover:bg-wine-800 active:bg-wine-700 transition touch-manipulation"
+              className="h-10 w-10 rounded-xl flex items-center justify-center text-slate-600 hover:text-wine-700 hover:bg-wine-50 active:bg-wine-100 transition touch-manipulation"
               title="Cerrar sesión"
               aria-label="Cerrar sesión"
             >

@@ -2284,7 +2284,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowFiltersModal(false)}
-                className="h-11 rounded-xl bg-[#1E40AF] hover:bg-[#1D4ED8] text-white text-sm font-semibold transition cursor-pointer"
+                className="h-11 rounded-xl bg-[#D20201] hover:bg-[#B80201] active:bg-[#9E0101] text-white text-sm font-semibold transition cursor-pointer"
               >
                 Aplicar
               </button>
@@ -2604,7 +2604,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                     editWriteStatus === 'pending_confirmation' ||
                     identityModal.submitting
                   }
-                  className="h-10 rounded-xl bg-[#1E40AF] hover:bg-[#1D4ED8] text-white text-sm font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  className="h-10 rounded-xl bg-[#D20201] hover:bg-[#B80201] active:bg-[#9E0101] text-white text-sm font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
                 >
                   {editSubmitting ? (
                     <>

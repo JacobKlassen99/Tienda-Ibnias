@@ -113,6 +113,32 @@ export function formatCurrency(
   return String(moneda).toUpperCase() === 'USD' ? formatUsd(value) : formatBs(value);
 }
 
+/**
+ * Importe en Bolivianos para recibos con símbolo detrás del importe: "1,480.50 Bs"
+ */
+export function formatReceiptBs(value: number | string | null | undefined): string {
+  return `${formatNumber(value, 2)}${NBSP}Bs`;
+}
+
+/**
+ * Importe en Dólares para recibos con símbolo detrás del importe: "500.00 USD"
+ */
+export function formatReceiptUsd(value: number | string | null | undefined): string {
+  return `${formatNumber(value, 2)}${NBSP}USD`;
+}
+
+/**
+ * Formatea un importe para recibos colocando el símbolo de moneda detrás del número.
+ */
+export function formatReceiptCurrency(
+  value: number | string | null | undefined,
+  moneda: DeudaMoneda | string = 'BS'
+): string {
+  return String(moneda).toUpperCase() === 'USD'
+    ? formatReceiptUsd(value)
+    : formatReceiptBs(value);
+}
+
 export function formatPercentES(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—';
   return `${formatNumber(value, 2)}%`;
@@ -512,7 +538,7 @@ export function exportToExcel(filename: string, sheets: ExcelSheetSpec[]): void 
       <Font ss:FontName="Calibri" ss:Size="10" ss:Color="#1E293B"/>
     </Style>
     <Style ss:ID="Title">
-      <Font ss:FontName="Calibri" ss:Size="13" ss:Bold="1" ss:Color="#8B1E2D"/>
+      <Font ss:FontName="Calibri" ss:Size="13" ss:Bold="1" ss:Color="#D20201"/>
       <Alignment ss:Vertical="Center"/>
     </Style>
     <Style ss:ID="Subtitle">
@@ -521,12 +547,12 @@ export function exportToExcel(filename: string, sheets: ExcelSheetSpec[]): void 
     </Style>
     <Style ss:ID="Header">
       <Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#FFFFFF"/>
-      <Interior ss:Color="#8B1E2D" ss:Pattern="Solid"/>
+      <Interior ss:Color="#D20201" ss:Pattern="Solid"/>
       <Alignment ss:Horizontal="Left" ss:Vertical="Center"/>
     </Style>
     <Style ss:ID="HeaderRight">
       <Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#FFFFFF"/>
-      <Interior ss:Color="#8B1E2D" ss:Pattern="Solid"/>
+      <Interior ss:Color="#D20201" ss:Pattern="Solid"/>
       <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
     </Style>
     <Style ss:ID="Cell">
@@ -544,12 +570,12 @@ export function exportToExcel(filename: string, sheets: ExcelSheetSpec[]): void 
     </Style>
     <Style ss:ID="TotalLabel">
       <Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#0F172A"/>
-      <Interior ss:Color="#FDF2F4" ss:Pattern="Solid"/>
+      <Interior ss:Color="#FFF2F2" ss:Pattern="Solid"/>
       <Alignment ss:Horizontal="Left" ss:Vertical="Center"/>
     </Style>
     <Style ss:ID="TotalNumber">
-      <Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#8B1E2D"/>
-      <Interior ss:Color="#FDF2F4" ss:Pattern="Solid"/>
+      <Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#D20201"/>
+      <Interior ss:Color="#FFF2F2" ss:Pattern="Solid"/>
       <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
       <NumberFormat ss:Format="#,##0.00"/>
     </Style>

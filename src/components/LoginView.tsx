@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Store, Lock, User, Loader2, AlertCircle } from 'lucide-react';
+import { Lock, User, Loader2, AlertCircle } from 'lucide-react';
 import { login } from '../api';
 import { UserRole } from '../types';
+import { OFFICIAL_LOGO_URL } from '../utils/brandAssets';
 
 interface LoginViewProps {
   onSuccess: (token: string, role: UserRole) => void;
@@ -54,23 +55,27 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-wine-900 via-wine-950 to-slate-950 flex flex-col justify-center items-center px-4 py-8">
+    <div className="min-h-screen glass-canvas flex flex-col justify-center items-center px-4 py-8">
       <div className="w-full max-w-sm">
         {/* Brand Header */}
-        <div className="text-center mb-8">
-          <div className="inline-flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-tr from-wine-700 to-wine-500 shadow-2xl shadow-wine-950/60 mb-4 ring-4 ring-white/20">
-            <Store className="h-11 w-11 text-white" />
+        <div className="text-center mb-6">
+          <div className="inline-flex items-center justify-center px-2 py-1 mb-2.5 max-w-[260px] mx-auto">
+            <img
+              src={OFFICIAL_LOGO_URL}
+              alt="Tienda Ibnias"
+              className="h-14 sm:h-16 w-auto max-w-full object-contain block"
+              loading="eager"
+              decoding="async"
+            />
           </div>
-          <h1 className="text-2xl sm:text-3xl font-black tracking-wider text-white uppercase font-sans">
-            Tienda Ibnias
-          </h1>
-          <p className="mt-1 text-xs sm:text-sm text-wine-200/85 font-medium">
+          <h1 className="sr-only">Tienda Ibnias</h1>
+          <p className="text-xs sm:text-sm text-slate-500 font-medium">
             Registro de gastos, compras y bonificaciones
           </p>
         </div>
 
         {/* Access Card */}
-        <div className="bg-white/95 backdrop-blur-md rounded-3xl p-6 sm:p-8 shadow-2xl border border-white/20">
+        <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-xl shadow-slate-900/5 border border-slate-200/90">
           <div className="mb-5">
             <h2 className="text-lg font-bold text-slate-800 flex items-center gap-2">
               <Lock className="h-5 w-5 text-wine-700" />
@@ -164,7 +169,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
         </div>
 
         {/* Footer */}
-        <div className="mt-8 text-center text-xs text-wine-300/70">
+        <div className="mt-7 text-center text-xs text-slate-400">
           Tienda Ibnias &bull; Google Sheets Cloud
         </div>
       </div>

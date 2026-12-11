@@ -11,32 +11,45 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'prompt',
-        includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'icon.svg'],
+        includeAssets: [
+          'favicon-v2.ico',
+          'favicon-16x16-v2.png',
+          'favicon-32x32-v2.png',
+          'apple-touch-icon-v2.png',
+          'brand/logo-tienda-ibnias-red-v3.png',
+          'brand/app-icon-ibnias-v2.png',
+        ],
         manifest: {
           id: '/',
           name: 'Tienda Ibnias',
           short_name: 'Ibnias',
           description: 'Registro de gastos, inventario, vencidos, compras y bonificaciones',
-          theme_color: '#8B1E2D',
+          theme_color: '#D20201',
           background_color: '#f8fafc',
           display: 'standalone',
           start_url: '/',
           scope: '/',
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: '/pwa-icon-192-v2.png?v=2',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: '/pwa-icon-512-v2.png?v=2',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: '/pwa-maskable-192-v2.png?v=2',
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'maskable',
+            },
+            {
+              src: '/pwa-maskable-512-v2.png?v=2',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
@@ -45,6 +58,7 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          cleanupOutdatedCaches: true,
         },
         devOptions: {
           enabled: true,

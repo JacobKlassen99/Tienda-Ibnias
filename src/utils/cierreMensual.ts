@@ -24,6 +24,14 @@ export function parsePeriodId(raw?: string | number | null): { anio: number; mes
       return { anio, mes };
     }
   }
+  const isoDate = text.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s].*)?$/);
+  if (isoDate) {
+    const anio = Number(isoDate[1]);
+    const mes = Number(isoDate[2]);
+    if (anio > 2000 && mes >= 1 && mes <= 12) {
+      return { anio, mes };
+    }
+  }
   return null;
 }
 
@@ -197,6 +205,24 @@ export function parseAuditJson(raw?: string): Record<string, unknown> | null {
   }
 }
 
+function formatCompactAuditValue(v: unknown): string {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'string') return v.trim();
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  if (Array.isArray(v)) {
+    return `${v.length} movimiento${v.length === 1 ? '' : 's'}`;
+  }
+  if (typeof v === 'object') {
+    const rec = v as Record<string, unknown>;
+    const preview = rec.Detalle ?? rec.Nombre ?? rec.Concepto ?? rec.Descripcion ?? rec.ImportePago ?? rec.CapitalInicial;
+    if (preview !== undefined && preview !== null && typeof preview !== 'object') {
+      return String(preview).trim();
+    }
+    return `${Object.keys(rec).length} campo${Object.keys(rec).length === 1 ? '' : 's'}`;
+  }
+  return '';
+}
+
 export function summarizeAuditPayload(raw?: string): string {
   if (!raw || !raw.trim()) return '—';
   const parsed = parseAuditJson(raw);
@@ -227,7 +253,9 @@ export function summarizeAuditPayload(raw?: string): string {
   const used = new Set<string>();
   for (const key of preferredKeys) {
     if (key in parsed && parsed[key] !== '' && parsed[key] !== null && parsed[key] !== undefined) {
-      parts.push(`${key}: ${String(parsed[key])}`);
+      const formatted = formatCompactAuditValue(parsed[key]);
+      if (!formatted) continue;
+      parts.push(`${key}: ${formatted}`);
       used.add(key);
       if (parts.length >= 3) break;
     }
@@ -235,7 +263,9 @@ export function summarizeAuditPayload(raw?: string): string {
   if (parts.length === 0) {
     for (const [k, v] of Object.entries(parsed)) {
       if (used.has(k) || v === '' || v === null || v === undefined) continue;
-      parts.push(`${k}: ${String(v)}`);
+      const formatted = formatCompactAuditValue(v);
+      if (!formatted) continue;
+      parts.push(`${k}: ${formatted}`);
       if (parts.length >= 3) break;
     }
   }

@@ -5,9 +5,9 @@ import { CustomSelect } from '../CustomSelect';
 
 /**
  * Paleta sobria financiera uniforme:
- * - Pendientes / saldos: rojo vino institucional (#881337)
+ * - Color institucional / acción principal / pendientes: rojo institucional (#D20201)
  * - Ventas / pagado / cumplido: verde bosque (#15803D)
- * - Registrado / informativo / acción principal: azul oscuro (#1E40AF)
+ * - Informativo / secundario: azul oscuro (#1E40AF)
  * - Neutro / cero: gris pizarra (#64748B)
  * - Advertencias / vencimientos próximos: ámbar moderado (#B45309)
  */
@@ -19,30 +19,30 @@ export const ADMIN_FIN_TONE = {
   infoBox: 'bg-white border-slate-200',
   infoText: 'text-[#1E40AF]',
   pendingBox: 'bg-white border-slate-200',
-  pendingText: 'text-[#881337]',
+  pendingText: 'text-[#D20201]',
   zeroText: 'text-[#64748B]',
   warningBox: 'bg-amber-50/90 border-amber-200',
   warningText: 'text-[#B45309]',
-  dangerBox: 'bg-white border-[#E5BFC2]',
+  dangerBox: 'bg-white border-[#FBC5C5]',
   dangerText: 'text-[#B91C1C]',
 } as const;
 
 export const ADMIN_CARD_CLASS = 'bg-white rounded-2xl border border-slate-200 shadow-2xs';
 
 export const ADMIN_INPUT_CLASS =
-  'h-10 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition';
+  'h-10 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#D20201]/20 focus:border-[#D20201] transition';
 
 export const ADMIN_SELECT_CLASS =
-  'h-10 px-3 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition';
+  'h-10 px-3 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#D20201]/20 focus:border-[#D20201] transition';
 
 export const ADMIN_BTN_PRIMARY =
-  'bg-[#1E40AF] hover:bg-[#1D4ED8] active:bg-[#1E3A8A] text-white shadow-xs transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed';
+  'bg-[#D20201] hover:bg-[#B80201] active:bg-[#9E0101] text-white shadow-xs transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed';
 
 export const ADMIN_BTN_SECONDARY =
   'border border-slate-200 bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-700 transition cursor-pointer disabled:opacity-55';
 
 export const ADMIN_BTN_SOFT_BLUE =
-  'border border-slate-200 bg-white hover:bg-slate-50 text-[#1E40AF] transition cursor-pointer disabled:opacity-55';
+  'border border-slate-200 bg-white hover:bg-[#FFF2F2] text-[#D20201] transition cursor-pointer disabled:opacity-55';
 
 /**
  * Encabezado de tabla fijo completamente opaco dentro del contenedor de desplazamiento.
@@ -171,9 +171,9 @@ export const AdminActionTileGrid: React.FC<AdminActionTileGridProps> = ({
         const tone = item.tone || 'neutral';
         const isPrimary = Boolean(item.primary);
         const containerClass = isPrimary
-          ? 'border-[#1E40AF] bg-[#1E40AF] hover:bg-[#1D4ED8] active:bg-[#1E3A8A] text-white shadow-xs'
+          ? 'border-[#D20201] bg-[#D20201] hover:bg-[#B80201] active:bg-[#9E0101] text-white shadow-xs'
           : item.active
-          ? 'border-[#1E40AF] bg-white ring-1 ring-[#1E40AF]/20 text-slate-900'
+          ? 'border-[#D20201] bg-[#FFF2F2] ring-1 ring-[#D20201]/20 text-[#D20201]'
           : CONTAINER_TONE_CLASSES[tone];
         const iconClass = isPrimary ? 'text-white' : ICON_COLOR_CLASSES[tone];
         const labelClass = isPrimary

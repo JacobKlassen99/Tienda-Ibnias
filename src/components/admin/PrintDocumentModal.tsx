@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { X, Store, ZoomIn, ZoomOut, Maximize2 } from 'lucide-react';
+import { X, ZoomIn, ZoomOut, Maximize2 } from 'lucide-react';
 import { formatDateES, getLocalTodayISO } from '../../utils/adminFormat';
+import { OFFICIAL_LOGO_URL } from '../../utils/brandAssets';
 import { AdminShareMenuButton } from './AdminShareMenuButton';
 import { useRegisterBackModal } from '../../hooks/useBackNavigation';
 
@@ -32,6 +33,9 @@ export interface PrintReceiptLineItem {
 }
 
 export interface PrintReceiptPlanColumns {
+  fecha?: string;
+  concepto?: string;
+  detalle?: string;
   saldoAnterior: string;
   interes: string;
   capital: string;
@@ -39,15 +43,26 @@ export interface PrintReceiptPlanColumns {
 }
 
 export interface PrintReceiptNormalColumns {
-  fecha: string;
+  fecha?: string;
+  concepto?: string;
+  detalle?: string;
   saldoAnterior: string;
   importePagado: string;
   saldoRestante: string;
 }
 
+export interface PrintReceiptSalaryRow {
+  fecha: string;
+  concepto: string;
+  observacion?: string;
+  horas?: string;
+  precioHora?: string;
+  importe: string;
+}
+
 export interface PrintReceiptData {
   moduleSubtitle: string;
-  receiptLayout?: 'standard' | 'plan-loan' | 'normal-loan';
+  receiptLayout?: 'standard' | 'plan-loan' | 'normal-loan' | 'salary';
   metaLines: PrintReceiptLineItem[];
   detailRows: PrintReceiptLineItem[];
   totalLabel: string;
@@ -57,6 +72,7 @@ export interface PrintReceiptData {
   pendingBalanceValue?: string;
   planBreakdownColumns?: PrintReceiptPlanColumns;
   normalBalanceColumns?: PrintReceiptNormalColumns;
+  salaryTableRow?: PrintReceiptSalaryRow;
 }
 
 export interface PrintableDocument {
@@ -92,6 +108,18 @@ interface PrintDocumentModalProps {
 const A4_SHEET_WIDTH_PX = 794;
 const A4_LANDSCAPE_WIDTH_PX = 1122;
 
+const PrintOfficialLogo: React.FC<{ size?: 'receipt' | 'report' }> = ({ size = 'receipt' }) => (
+  <img
+    src={OFFICIAL_LOGO_URL}
+    alt="Tienda Ibnias"
+    data-print-official-logo="true"
+    className={`${
+      size === 'report' ? 'h-9' : 'h-8'
+    } w-auto max-w-[130px] object-contain shrink-0 block`}
+    style={{ printColorAdjust: 'exact', WebkitPrintColorAdjust: 'exact' }}
+  />
+);
+
 export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?: boolean }> = ({
   doc,
   forPreview = false,
@@ -119,17 +147,13 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
           className="bg-white text-slate-900 print-receipt-sheet px-8 py-4.5"
           style={forPreview ? { width: `${A4_SHEET_WIDTH_PX}px` } : undefined}
         >
-          {/* Encabezado: Logo + TIENDA IBNIAS + RECIBO DE PAGO | Recibo N° + Fecha */}
-          <div className="flex items-start justify-between gap-4 pb-2.5 border-b-[1.5px] border-[#8B1E2D]">
+          {/* Encabezado: Logotipo oficial + RECIBO DE PAGO | Recibo N° + Fecha + TC */}
+          <div className="flex items-start justify-between gap-4 pb-2.5 border-b-[1.5px] border-[#D20201]">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="h-9 w-9 rounded-lg border-[1.5px] border-[#8B1E2D] text-[#8B1E2D] bg-white flex items-center justify-center shrink-0">
-                <Store className="h-5 w-5" />
-              </div>
+              <PrintOfficialLogo size="receipt" />
+              <div className="h-7 w-px bg-slate-200 shrink-0" aria-hidden="true" />
               <div className="min-w-0">
-                <p className="text-[10.5px] font-black tracking-[0.15em] uppercase text-[#8B1E2D] leading-tight">
-                  TIENDA IBNIAS
-                </p>
-                <h1 className="text-[15px] font-bold text-slate-950 leading-tight mt-0.5 uppercase tracking-wide">
+                <h1 className="text-[14.5px] font-bold text-slate-950 leading-tight uppercase tracking-wide">
                   {doc.title || 'RECIBO DE PAGO'}
                 </h1>
                 {r.moduleSubtitle && (
@@ -142,7 +166,7 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
 
             <div className="text-right text-[11px] text-slate-700 shrink-0 tabular-nums whitespace-nowrap">
               {doc.receiptNumber && (
-                <p className="font-bold text-xs text-[#8B1E2D]">
+                <p className="font-bold text-xs text-[#D20201]">
                   Recibo N° {doc.receiptNumber}
                 </p>
               )}
@@ -172,37 +196,59 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
             </div>
           )}
 
-          {/* Tabla horizontal única con bordes finos y alineación a la derecha */}
+          {/* Tabla horizontal única: Fecha | Concepto | Detalle | Saldo anterior | Interés | Capital | Saldo pendiente */}
           <div className="mt-3">
-            <table className="w-full border-collapse text-[11.5px]">
+            <table className="w-full border-collapse text-[11px]" data-plan-receipt-table="true">
               <thead>
-                <tr className="border-y border-slate-300 bg-white text-slate-700">
-                  <th className="py-1.5 px-2 text-right font-semibold whitespace-nowrap">
+                <tr className="border-y border-slate-300 bg-white text-slate-800">
+                  {cols.fecha && (
+                    <th className="py-1.5 px-1.5 text-left font-bold whitespace-nowrap w-[72px]">
+                      Fecha
+                    </th>
+                  )}
+                  <th className="py-1.5 px-1.5 text-left font-bold">
+                    Concepto
+                  </th>
+                  <th className="py-1.5 px-1.5 text-left font-bold">
+                    Detalle
+                  </th>
+                  <th className="py-1.5 px-1.5 text-right font-bold whitespace-nowrap">
                     Saldo anterior
                   </th>
-                  <th className="py-1.5 px-2 text-right font-semibold whitespace-nowrap">
+                  <th className="py-1.5 px-1.5 text-right font-bold whitespace-nowrap">
                     Interés
                   </th>
-                  <th className="py-1.5 px-2 text-right font-semibold whitespace-nowrap">
+                  <th className="py-1.5 px-1.5 text-right font-bold whitespace-nowrap">
                     Capital
                   </th>
-                  <th className="py-1.5 px-2 text-right font-semibold whitespace-nowrap">
+                  <th className="py-1.5 px-1.5 text-right font-bold whitespace-nowrap">
                     Saldo pendiente
                   </th>
                 </tr>
               </thead>
               <tbody>
                 <tr className="border-b border-slate-300 bg-white text-slate-950">
-                  <td className="py-2 px-2 text-right font-semibold tabular-nums whitespace-nowrap">
+                  {cols.fecha && (
+                    <td className="py-2 px-1.5 text-left font-medium tabular-nums whitespace-nowrap align-top">
+                      {cols.fecha}
+                    </td>
+                  )}
+                  <td className="py-2 px-1.5 text-left font-semibold text-slate-900 align-top break-words">
+                    {cols.concepto?.trim() || 'Cuota'}
+                  </td>
+                  <td className="py-2 px-1.5 text-left font-medium text-slate-700 align-top break-words">
+                    {cols.detalle?.trim() || '—'}
+                  </td>
+                  <td className="py-2 px-1.5 text-right font-semibold tabular-nums whitespace-nowrap align-top">
                     {cols.saldoAnterior}
                   </td>
-                  <td className="py-2 px-2 text-right font-semibold tabular-nums whitespace-nowrap">
+                  <td className="py-2 px-1.5 text-right font-semibold tabular-nums whitespace-nowrap align-top">
                     {cols.interes}
                   </td>
-                  <td className="py-2 px-2 text-right font-semibold tabular-nums whitespace-nowrap">
+                  <td className="py-2 px-1.5 text-right font-semibold tabular-nums whitespace-nowrap align-top">
                     {cols.capital}
                   </td>
-                  <td className="py-2 px-2 text-right font-bold tabular-nums whitespace-nowrap">
+                  <td className="py-2 px-1.5 text-right font-bold tabular-nums whitespace-nowrap align-top">
                     {cols.saldoPendiente}
                   </td>
                 </tr>
@@ -243,11 +289,11 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
             </p>
           )}
 
-          {/* Firmas con amplio espacio vertical para firmar a mano */}
+          {/* Firmas con ~25 mm libres para firmar a mano */}
           {doc.showSignature && (
             <div
               data-plan-receipt-signatures="true"
-              className="mt-16 pt-4 grid grid-cols-2 gap-10 text-center text-[10.5px] text-slate-700 break-inside-avoid"
+              className="mt-[25mm] pt-1 grid grid-cols-2 gap-10 text-center text-[10.5px] text-slate-700 break-inside-avoid"
             >
               <div>
                 <div className="border-t border-slate-500 pt-1 mx-4">
@@ -277,17 +323,13 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
           className="bg-white text-slate-900 print-receipt-sheet px-8 py-4.5"
           style={forPreview ? { width: `${A4_SHEET_WIDTH_PX}px` } : undefined}
         >
-          {/* Encabezado: Logo + TIENDA IBNIAS + RECIBO DE PAGO | Recibo N° + Fecha + TC */}
-          <div className="flex items-start justify-between gap-4 pb-2.5 border-b-[1.5px] border-[#8B1E2D]">
+          {/* Encabezado: Logotipo oficial + RECIBO DE PAGO | Recibo N° + Fecha + TC */}
+          <div className="flex items-start justify-between gap-4 pb-2.5 border-b-[1.5px] border-[#D20201]">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="h-9 w-9 rounded-lg border-[1.5px] border-[#8B1E2D] text-[#8B1E2D] bg-white flex items-center justify-center shrink-0">
-                <Store className="h-5 w-5" />
-              </div>
+              <PrintOfficialLogo size="receipt" />
+              <div className="h-7 w-px bg-slate-200 shrink-0" aria-hidden="true" />
               <div className="min-w-0">
-                <p className="text-[10.5px] font-black tracking-[0.15em] uppercase text-[#8B1E2D] leading-tight">
-                  TIENDA IBNIAS
-                </p>
-                <h1 className="text-[15px] font-bold text-slate-950 leading-tight mt-0.5 uppercase tracking-wide">
+                <h1 className="text-[14.5px] font-bold text-slate-950 leading-tight uppercase tracking-wide">
                   {doc.title || 'RECIBO DE PAGO'}
                 </h1>
                 {r.moduleSubtitle && (
@@ -300,7 +342,7 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
 
             <div className="text-right text-[11px] text-slate-700 shrink-0 tabular-nums whitespace-nowrap">
               {doc.receiptNumber && (
-                <p className="font-bold text-xs text-[#8B1E2D]">
+                <p className="font-bold text-xs text-[#D20201]">
                   Recibo N° {doc.receiptNumber}
                 </p>
               )}
@@ -318,11 +360,11 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
             </div>
           </div>
 
-          {/* Bloque vertical compacto con los datos principales del cliente y pago */}
+          {/* Bloque compacto con Cliente y Método de pago */}
           {r.metaLines.length > 0 && (
             <div
               data-normal-receipt-meta="true"
-              className="mt-2.5 pb-2 border-b border-slate-200 space-y-1 text-[11.5px]"
+              className="mt-2.5 pb-2 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-[11.5px]"
             >
               {r.metaLines.map((item, idx) => (
                 <div key={`${item.label}-${idx}`} className="flex items-baseline gap-1.5 min-w-0">
@@ -333,37 +375,53 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
             </div>
           )}
 
-          {/* Tabla horizontal única: Fecha | Saldo anterior | Importe pagado | Saldo restante */}
+          {/* Tabla horizontal única: Fecha | Concepto | Detalle | Saldo anterior | Importe pagado | Saldo restante */}
           <div className="mt-3">
-            <table className="w-full border-collapse text-[11.5px]" data-normal-receipt-table="true">
+            <table className="w-full border-collapse text-[11px]" data-normal-receipt-table="true">
               <thead>
-                <tr className="border-y border-slate-300 bg-white text-slate-700">
-                  <th className="py-1.5 px-2 text-left font-semibold whitespace-nowrap">
-                    Fecha
+                <tr className="border-y border-slate-300 bg-white text-slate-800">
+                  {cols.fecha && (
+                    <th className="py-1.5 px-2 text-left font-bold whitespace-nowrap w-[78px]">
+                      Fecha
+                    </th>
+                  )}
+                  <th className="py-1.5 px-2 text-left font-bold whitespace-nowrap">
+                    Concepto
                   </th>
-                  <th className="py-1.5 px-2 text-right font-semibold whitespace-nowrap">
+                  <th className="py-1.5 px-2 text-left font-bold">
+                    Detalle
+                  </th>
+                  <th className="py-1.5 px-2 text-right font-bold whitespace-nowrap">
                     Saldo anterior
                   </th>
-                  <th className="py-1.5 px-2 text-right font-semibold whitespace-nowrap">
+                  <th className="py-1.5 px-2 text-right font-bold whitespace-nowrap">
                     Importe pagado
                   </th>
-                  <th className="py-1.5 px-2 text-right font-semibold whitespace-nowrap">
+                  <th className="py-1.5 px-2 text-right font-bold whitespace-nowrap">
                     Saldo restante
                   </th>
                 </tr>
               </thead>
               <tbody>
                 <tr className="border-b border-slate-300 bg-white text-slate-950">
-                  <td className="py-2 px-2 text-left font-medium tabular-nums whitespace-nowrap">
-                    {cols.fecha}
+                  {cols.fecha && (
+                    <td className="py-2 px-2 text-left font-medium tabular-nums whitespace-nowrap align-top">
+                      {cols.fecha}
+                    </td>
+                  )}
+                  <td className="py-2 px-2 text-left font-semibold text-slate-900 whitespace-nowrap align-top">
+                    {cols.concepto?.trim() || 'Pagado'}
                   </td>
-                  <td className="py-2 px-2 text-right font-semibold tabular-nums whitespace-nowrap">
+                  <td className="py-2 px-2 text-left font-medium text-slate-700 align-top break-words">
+                    {cols.detalle?.trim() || '—'}
+                  </td>
+                  <td className="py-2 px-2 text-right font-semibold tabular-nums whitespace-nowrap align-top">
                     {cols.saldoAnterior}
                   </td>
-                  <td className="py-2 px-2 text-right font-semibold tabular-nums whitespace-nowrap">
+                  <td className="py-2 px-2 text-right font-semibold tabular-nums whitespace-nowrap align-top">
                     {cols.importePagado}
                   </td>
-                  <td className="py-2 px-2 text-right font-bold tabular-nums whitespace-nowrap">
+                  <td className="py-2 px-2 text-right font-bold tabular-nums whitespace-nowrap align-top">
                     {cols.saldoRestante}
                   </td>
                 </tr>
@@ -404,11 +462,151 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
             </p>
           )}
 
-          {/* Firmas con amplio espacio vertical */}
+          {/* Firmas con ~25 mm libres para firmar a mano */}
           {doc.showSignature && (
             <div
               data-normal-receipt-signatures="true"
-              className="mt-16 pt-4 grid grid-cols-2 gap-10 text-center text-[10.5px] text-slate-700 break-inside-avoid"
+              className="mt-[25mm] pt-1 grid grid-cols-2 gap-10 text-center text-[10.5px] text-slate-700 break-inside-avoid"
+            >
+              <div>
+                <div className="border-t border-slate-500 pt-1 mx-4">
+                  {doc.signatureLeftLabel || 'Pagado por — Tienda Ibnias'}
+                </div>
+              </div>
+              <div>
+                <div className="border-t border-slate-500 pt-1 mx-4">
+                  {doc.signatureRightLabel || 'Recibido conforme'}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // Diseño unificado para recibos de pago de sueldos (mismo estilo institucional que Cuentas por pagar)
+    if (r.receiptLayout === 'salary' && r.salaryTableRow) {
+      const row = r.salaryTableRow;
+      return (
+        <div
+          className="bg-white text-slate-900 print-receipt-sheet px-8 py-4.5"
+          style={forPreview ? { width: `${A4_SHEET_WIDTH_PX}px` } : undefined}
+        >
+          {/* Encabezado: Logotipo oficial + RECIBO DE PAGO | Recibo N° + Fecha */}
+          <div className="flex items-start justify-between gap-4 pb-2.5 border-b-[1.5px] border-[#D20201]">
+            <div className="flex items-center gap-3 min-w-0">
+              <PrintOfficialLogo size="receipt" />
+              <div className="h-7 w-px bg-slate-200 shrink-0" aria-hidden="true" />
+              <div className="min-w-0">
+                <h1 className="text-[14.5px] font-bold text-slate-950 leading-tight uppercase tracking-wide">
+                  {doc.title || 'RECIBO DE PAGO'}
+                </h1>
+                {r.moduleSubtitle && (
+                  <p className="text-[11px] text-slate-600 leading-tight mt-0.5">
+                    {r.moduleSubtitle}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="text-right text-[11px] text-slate-700 shrink-0 tabular-nums whitespace-nowrap">
+              {doc.receiptNumber && (
+                <p className="font-bold text-xs text-[#D20201]">
+                  Recibo N° {doc.receiptNumber}
+                </p>
+              )}
+              <p className={doc.receiptNumber ? 'mt-0.5' : ''}>
+                Fecha:{' '}
+                <span className="font-semibold text-slate-950">
+                  {doc.date || formatDateES(getLocalTodayISO())}
+                </span>
+              </p>
+            </div>
+          </div>
+
+          {/* Datos principales: Trabajador y Método de pago */}
+          {r.metaLines.length > 0 && (
+            <div
+              data-salary-receipt-meta="true"
+              className="mt-2.5 pb-2 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-[11.5px]"
+            >
+              {r.metaLines.map((item, idx) => (
+                <div key={`${item.label}-${idx}`} className="flex items-baseline gap-1.5 min-w-0">
+                  <span className="text-slate-600 shrink-0">{item.label}:</span>
+                  <span className="font-semibold text-slate-950 min-w-0">{item.value}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Tabla horizontal de 6 columnas: Fecha | Concepto | Observación | Horas | Precio/hora | Importe */}
+          <div className="mt-3">
+            <table className="w-full border-collapse text-[11px]" data-salary-receipt-table="true">
+              <thead>
+                <tr className="border-y border-slate-300 bg-white text-slate-800">
+                  <th className="py-1.5 px-1.5 text-left font-bold whitespace-nowrap w-[74px]">
+                    Fecha
+                  </th>
+                  <th className="py-1.5 px-1.5 text-left font-bold w-[25%]">
+                    Concepto
+                  </th>
+                  <th className="py-1.5 px-1.5 text-left font-bold">
+                    Observación
+                  </th>
+                  <th className="py-1.5 px-1.5 text-right font-bold whitespace-nowrap w-[62px]">
+                    Horas
+                  </th>
+                  <th className="py-1.5 px-1.5 text-right font-bold whitespace-nowrap w-[88px]">
+                    Precio/hora
+                  </th>
+                  <th className="py-1.5 px-1.5 text-right font-bold whitespace-nowrap w-[98px]">
+                    Importe
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr className="border-b border-slate-300 bg-white text-slate-950">
+                  <td className="py-2 px-1.5 text-left font-medium tabular-nums whitespace-nowrap align-top">
+                    {row.fecha}
+                  </td>
+                  <td className="py-2 px-1.5 text-left font-semibold text-slate-900 align-top break-words">
+                    {row.concepto}
+                  </td>
+                  <td className="py-2 px-1.5 text-left font-medium text-slate-700 align-top break-words whitespace-pre-line">
+                    {row.observacion?.trim() || '—'}
+                  </td>
+                  <td className="py-2 px-1.5 text-right font-medium tabular-nums whitespace-nowrap align-top">
+                    {row.horas?.trim() || '—'}
+                  </td>
+                  <td className="py-2 px-1.5 text-right font-medium tabular-nums whitespace-nowrap align-top">
+                    {row.precioHora?.trim() || '—'}
+                  </td>
+                  <td className="py-2 px-1.5 text-right font-bold tabular-nums whitespace-nowrap align-top">
+                    {row.importe}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          {/* TOTAL PAGADO en negrita con fondo destacado */}
+          <div
+            data-salary-receipt-total="true"
+            className="mt-3 px-2.5 py-1.5 bg-slate-100 border-y border-slate-300 flex items-baseline justify-between gap-4"
+          >
+            <span className="text-xs font-extrabold tracking-wide uppercase text-slate-900">
+              {r.totalLabel}
+            </span>
+            <span className="text-[14px] font-extrabold text-slate-950 tabular-nums whitespace-nowrap">
+              {r.totalValue}
+            </span>
+          </div>
+
+          {/* Firmas con ~25 mm libres para firmar a mano */}
+          {doc.showSignature && (
+            <div
+              data-salary-receipt-signatures="true"
+              className="mt-[25mm] pt-1 grid grid-cols-2 gap-10 text-center text-[10.5px] text-slate-700 break-inside-avoid"
             >
               <div>
                 <div className="border-t border-slate-500 pt-1 mx-4">
@@ -431,17 +629,13 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
         className="bg-white text-slate-900 print-receipt-sheet px-8 py-4.5"
         style={forPreview ? { width: `${A4_SHEET_WIDTH_PX}px` } : undefined}
       >
-        {/* Encabezado: Logo + Tienda + Título a la izquierda | Recibo N° + Fecha a la derecha */}
-        <div className="flex items-start justify-between gap-4 pb-2.5 border-b-[1.5px] border-[#8B1E2D]">
+        {/* Encabezado: Logotipo oficial + Título a la izquierda | Recibo N° + Fecha a la derecha */}
+        <div className="flex items-start justify-between gap-4 pb-2.5 border-b-[1.5px] border-[#D20201]">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="h-9 w-9 rounded-lg border-[1.5px] border-[#8B1E2D] text-[#8B1E2D] bg-white flex items-center justify-center shrink-0">
-              <Store className="h-5 w-5" />
-            </div>
+            <PrintOfficialLogo size="receipt" />
+            <div className="h-7 w-px bg-slate-200 shrink-0" aria-hidden="true" />
             <div className="min-w-0">
-              <p className="text-[10.5px] font-black tracking-[0.15em] uppercase text-[#8B1E2D] leading-tight">
-                TIENDA IBNIAS
-              </p>
-              <h1 className="text-[15px] font-bold text-slate-950 leading-tight mt-0.5">
+              <h1 className="text-[14.5px] font-bold text-slate-950 leading-tight">
                 {doc.title}
               </h1>
               <p className="text-[11px] text-slate-600 leading-tight mt-0.5">
@@ -452,7 +646,7 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
 
           <div className="text-right text-[11px] text-slate-700 shrink-0 tabular-nums whitespace-nowrap">
             {doc.receiptNumber && (
-              <p className="font-bold text-xs text-[#8B1E2D]">
+              <p className="font-bold text-xs text-[#D20201]">
                 Recibo N° {doc.receiptNumber}
               </p>
             )}
@@ -543,9 +737,9 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
           </p>
         )}
 
-        {/* Firmas limpias */}
+        {/* Firmas limpias con ~25 mm de espacio libre */}
         {doc.showSignature && (
-          <div className="mt-7 pt-2 grid grid-cols-2 gap-10 text-center text-[10.5px] text-slate-700 break-inside-avoid">
+          <div className="mt-[25mm] pt-1 grid grid-cols-2 gap-10 text-center text-[10.5px] text-slate-700 break-inside-avoid">
             <div>
               <div className="border-t border-slate-500 pt-1 mx-4">
                 {doc.signatureLeftLabel || 'Pagado por — Tienda Ibnias'}
@@ -571,17 +765,13 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
       }`}
       style={forPreview ? { width: `${previewWidth}px` } : undefined}
     >
-      {/* Encabezado institucional limpio — fecha única */}
-      <div className="flex items-start justify-between gap-4 pb-3 border-b-2 border-[#8B1E2D]">
+      {/* Encabezado institucional con logotipo oficial — fecha única */}
+      <div className="flex items-start justify-between gap-4 pb-3 border-b-2 border-[#D20201]">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="h-9 w-9 rounded-lg border-2 border-[#8B1E2D] text-[#8B1E2D] bg-white flex items-center justify-center shrink-0">
-            <Store className="h-5 w-5" />
-          </div>
+          <PrintOfficialLogo size="report" />
+          <div className="h-8 w-px bg-slate-200 shrink-0" aria-hidden="true" />
           <div className="min-w-0">
-            <p className="text-[11px] font-black tracking-[0.14em] uppercase text-[#8B1E2D] leading-tight">
-              TIENDA IBNIAS
-            </p>
-            <h1 className="text-base font-bold text-slate-900 leading-tight mt-0.5">
+            <h1 className="text-base font-bold text-slate-900 leading-tight">
               {doc.title}
             </h1>
             {doc.subtitle && (
@@ -592,7 +782,7 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
 
         <div className="text-right text-[11px] text-slate-700 shrink-0 tabular-nums whitespace-nowrap">
           {doc.receiptNumber && (
-            <p className="font-bold text-xs text-[#8B1E2D]">
+            <p className="font-bold text-xs text-[#D20201]">
               Recibo N° {doc.receiptNumber}
             </p>
           )}
@@ -629,7 +819,7 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
               key={`${item.label}-${idx}`}
               className={`rounded-lg px-2.5 py-1.5 border ${
                 item.highlight
-                  ? 'border-[#8B1E2D] bg-white'
+                  ? 'border-[#D20201] bg-white'
                   : 'border-slate-300 bg-white'
               }`}
             >
@@ -638,7 +828,7 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
               </p>
               <p
                 className={`text-xs font-bold mt-0.5 tabular-nums whitespace-nowrap ${
-                  item.highlight ? 'text-[#8B1E2D]' : 'text-slate-900'
+                  item.highlight ? 'text-[#D20201]' : 'text-slate-900'
                 }`}
               >
                 {item.value}
@@ -654,7 +844,7 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
           {visibleTables.map((section, sIdx) => (
             <div key={section.heading || sIdx}>
               {section.heading && (
-                <h2 className="text-[11px] font-bold uppercase tracking-wider text-[#8B1E2D] mb-1">
+                <h2 className="text-[11px] font-bold uppercase tracking-wider text-[#D20201] mb-1">
                   {section.heading}
                 </h2>
               )}
@@ -744,7 +934,7 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
                           className={
                             isAccounting
                               ? 'border-t-2 border-slate-700 border-b border-slate-400 bg-white font-bold text-slate-950 break-inside-avoid'
-                              : 'border-t-2 border-[#8B1E2D] border-b border-slate-300 bg-white font-bold text-slate-900 break-inside-avoid'
+                              : 'border-t-2 border-[#D20201] border-b border-slate-300 bg-white font-bold text-slate-900 break-inside-avoid'
                           }
                         >
                           {section.totalsRow.map((cell, cIdx) => {
@@ -755,7 +945,7 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
                                 className={`py-1.5 px-2 ${
                                   align === 'right'
                                     ? `text-right tabular-nums whitespace-nowrap ${
-                                        isAccounting ? 'text-slate-950' : 'text-[#8B1E2D]'
+                                        isAccounting ? 'text-slate-950' : 'text-[#D20201]'
                                       }`
                                     : align === 'center'
                                     ? 'text-center whitespace-nowrap'
@@ -899,7 +1089,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentModalProps> = ({
                   {doc.title}
                 </h3>
                 {doc.receiptNumber && (
-                  <p className="text-[11px] font-semibold text-blue-700 tabular-nums leading-tight sm:hidden">
+                  <p className="text-[11px] font-semibold text-[#D20201] tabular-nums leading-tight sm:hidden">
                     Recibo N° {doc.receiptNumber}
                   </p>
                 )}
