@@ -9,9 +9,7 @@ import {
   ChevronDown,
   ChevronRight,
   Receipt,
-  SlidersHorizontal,
   Wallet,
-  Check,
   X,
 } from 'lucide-react';
 import {
@@ -42,10 +40,10 @@ import {
   formatUsd,
   getLocalTodayISO,
   getMonthName,
-  getPeriodCutoffISO,
   MONTH_NAMES_ES,
   translateAdminError,
 } from '../../utils/adminFormat';
+import { resolveGeneralReportAuditMetrics } from '../../utils/reportesGeneralHelpers';
 import {
   buildCuentasPorPagarReportData,
   CxpAccountStatusFilter,
@@ -301,7 +299,6 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
   const [sueldosStatusFilter, setSueldosStatusFilter] =
     useState<SueldosWorkerStatusFilter>('ACTIVOS');
   const [sueldosCriterio, setSueldosCriterio] = useState<SueldosReportCriterio>('PAGADO');
-  const [sueldosFiltersOpen, setSueldosFiltersOpen] = useState<boolean>(false);
   const [expandedWorkerIds, setExpandedWorkerIds] = useState<Record<string, boolean>>({});
 
   // Modal compacto exclusivo para rango de fechas (Desde / Hasta / Aplicar)
@@ -327,7 +324,6 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
     if (resetSignal > 0) {
       setActiveSection('home');
       setDateModalOpen(false);
-      setSueldosFiltersOpen(false);
     }
   }, [resetSignal]);
 
@@ -344,11 +340,6 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
   useRegisterBackModal(
     dateModalOpen,
     () => setDateModalOpen(false)
-  );
-
-  useRegisterBackModal(
-    sueldosFiltersOpen,
-    () => setSueldosFiltersOpen(false)
   );
 
   // Medir la barra sticky de filtros para que <thead> sticky quede exactamente pegado debajo
@@ -416,6 +407,24 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
         void onSyncModules(needed).finally(() => {
           if (active) setModuleSyncingLocal(false);
         });
+        return () => {
+          active = false;
+        };
+      }
+    } else if (activeSection === 'general') {
+      const targetMods: AdminSyncModule[] = [
+        'acreedores',
+        'deudas',
+        'pagos_deudas',
+        'trabajadores',
+        'planillas',
+        'planillas_detalle',
+        'ventas_mensuales',
+      ];
+      const needed = getAdminModulesNeedingSync(targetMods);
+      if (needed.length > 0) {
+        let active = true;
+        void onSyncModules(needed).catch(() => {});
         return () => {
           active = false;
         };
@@ -543,16 +552,30 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
     return `${formatDateES(generalDesde)} al ${formatDateES(generalHasta)}`;
   }, [generalPeriodMode, generalYear, generalMonth, generalDesde, generalHasta]);
 
-  const generalCutoffISO = useMemo(
-    () =>
-      getPeriodCutoffISO({
-        mode: generalPeriodMode,
-        anio: generalYear,
-        mes: generalMonth,
-        hasta: generalHasta,
-      }),
-    [generalPeriodMode, generalYear, generalMonth, generalHasta]
-  );
+  const todayISO = getLocalTodayISO();
+
+  const generalAudit = useMemo(() => {
+    if (!generalData) return null;
+    return resolveGeneralReportAuditMetrics(generalData, adminData, {
+      periodMode: generalPeriodMode,
+      anio: generalYear,
+      mes: generalMonth,
+      desde: generalDesde,
+      hasta: generalHasta,
+      todayISO,
+    });
+  }, [
+    generalData,
+    adminData,
+    generalPeriodMode,
+    generalYear,
+    generalMonth,
+    generalDesde,
+    generalHasta,
+    todayISO,
+  ]);
+
+  const generalCutoffISO = generalAudit?.cutoffISO ?? todayISO;
 
   useEffect(() => {
     return subscribeAdminReportsCache(() => {
@@ -602,10 +625,17 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
     void fetchGeneralReport();
   }, [activeSection, fetchGeneralReport]);
 
-  const generalBalances = useMemo(
-    () => resolveBackendHistoricalBalances(generalData?.deudas, adminData, generalCutoffISO),
-    [generalData?.deudas, adminData, generalCutoffISO]
-  );
+  const generalBalances = useMemo(() => {
+    const resolved = resolveBackendHistoricalBalances(generalData?.deudas, adminData, generalCutoffISO);
+    if (generalAudit?.overrideSaldoCierreBs !== undefined) {
+      return {
+        ...resolved,
+        saldoCierreBs: generalAudit.overrideSaldoCierreBs,
+        saldoCierreUsd: generalAudit.overrideSaldoCierreUsd ?? resolved.saldoCierreUsd,
+      };
+    }
+    return resolved;
+  }, [generalData?.deudas, adminData, generalCutoffISO, generalAudit]);
 
   // Descripción de período activa según la subpantalla
   const activePeriodDescription =
@@ -670,20 +700,7 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
   // ============================================================================
 
   const buildReportDocument = (): PrintableDocument | null => {
-    if (reportKind === 'general' && generalData) {
-      const t = generalData.totales;
-      const margenGeneral =
-        t.VentasBs > 0 ? Math.round((t.UtilidadesBs / t.VentasBs) * 10000) / 100 : null;
-      const sueldosTotal = generalData.sueldos?.totalBs ?? 0;
-      const sueldosPagado = generalData.sueldos?.pagadoBs ?? t.SueldosPagadosBs ?? 0;
-      const sueldosPendiente = Math.max(0, sueldosTotal - sueldosPagado);
-      const prestamosBs =
-        generalData.deudas?.totales?.PrestamosBs ??
-        (generalData.deudas?.registroGeneral || []).reduce(
-          (acc, m) => acc + (Number(m.Prestamo) || 0),
-          0
-        );
-
+    if (reportKind === 'general' && generalData && generalAudit) {
       const tables: PrintTableSection[] = [
         {
           heading: '1. Ventas y utilidades',
@@ -692,10 +709,10 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
             { label: 'Importe / Indicador', align: 'right' },
           ],
           rows: [
-            ['Ventas totales', formatBs(t.VentasBs)],
-            ['Utilidades totales', formatBs(t.UtilidadesBs)],
-            ['Margen de utilidad', formatPercentES(margenGeneral)],
-            ['Compras totales', formatBs(t.ComprasBs)],
+            ['Ventas totales', formatBs(generalAudit.ventasBs)],
+            ['Utilidades totales', formatBs(generalAudit.utilidadesBs)],
+            ['Margen de utilidad', formatPercentES(generalAudit.margenPct)],
+            ['Compras totales', formatBs(generalAudit.comprasBs)],
           ],
         },
         {
@@ -705,12 +722,12 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
             { label: 'Importe (Bs)', align: 'right' },
           ],
           rows: [
-            ['Sueldos pagados', formatBs(t.SueldosPagadosBs)],
-            ['Pagos a clientes (capital + intereses)', formatBs(t.PagosAcreedoresBs)],
-            ['Capital pagado', formatBs(t.CapitalBs)],
-            ['Intereses pagados', formatBs(t.InteresesBs)],
+            ['Sueldos pagados', formatBs(generalAudit.sueldosPagadosDesembolsoBs)],
+            ['Pagos a clientes (capital + intereses)', formatBs(generalAudit.pagosClientesBs)],
+            ['Capital pagado', formatBs(generalAudit.capitalBs)],
+            ['Intereses pagados', formatBs(generalAudit.interesesBs)],
           ],
-          totalsRow: ['TOTAL DESEMBOLSOS', formatBs(t.TotalDesembolsosBs)],
+          totalsRow: ['TOTAL DESEMBOLSOS', formatBs(generalAudit.totalDesembolsosBs)],
         },
         {
           heading: '3. Cuentas por pagar',
@@ -725,8 +742,8 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
                   ['Saldo inicial (USD)', formatUsd(generalBalances.saldoInicialUsd)],
                 ]
               : []),
-            ['Préstamos recibidos', formatBs(prestamosBs)],
-            ['Pagos efectuados', formatBs(t.PagosAcreedoresBs)],
+            ['Préstamos recibidos', formatBs(generalAudit.prestamosBs)],
+            ['Pagos efectuados', formatBs(generalAudit.pagosClientesBs)],
             [
               `Saldo al cierre Bs (${formatDateES(generalCutoffISO)})`,
               formatBs(generalBalances.saldoCierreBs),
@@ -744,18 +761,18 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
             { label: 'Importe (Bs)', align: 'right' },
           ],
           rows: [
-            ['Total planilla', formatBs(sueldosTotal)],
-            ['Total pagado', formatBs(sueldosPagado)],
-            ['Pendiente de pago', formatBs(sueldosPendiente)],
+            ['Total planilla', formatBs(generalAudit.sueldosTotalBs)],
+            ['Total pagado', formatBs(generalAudit.sueldosPagadoBs)],
+            ['Pendiente de pago', formatBs(generalAudit.sueldosPendienteBs)],
           ],
         },
       ];
 
       return {
         format: 'a4',
-        title: 'REPORTE GENERAL ADMINISTRATIVO',
+        title: 'REPORTE GENERAL',
         subtitle: `Período: ${generalPeriodDescription}`,
-        date: formatDateES(getLocalTodayISO()),
+        date: formatDateES(todayISO),
         tables,
       };
     }
@@ -848,16 +865,16 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
       }
       return {
         format: 'a4',
-        title: 'REPORTE DE CUENTAS POR PAGAR — POR ACREEDOR',
+        title: 'REPORTE DE CUENTAS POR PAGAR — POR CLIENTE',
         subtitle: `${cxpReport.periodLabel} · ${cxpStatusLabel}`,
         date: formatDateES(getLocalTodayISO()),
         summaryItems,
         tables: [
           {
-            heading: 'Por acreedor',
+            heading: 'Por cliente',
             tableStyle: 'accounting',
             columns: [
-              { label: 'Acreedor' },
+              { label: 'Cliente' },
               { label: 'Movs.', align: 'right' },
               { label: 'Saldo al cierre (Bs)', align: 'right' },
               { label: 'Saldo al cierre (USD)', align: 'right' },
@@ -876,7 +893,7 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
                   : formatReceiptUsd(g.saldoCierreUsd)
                 : '—',
             ]),
-            emptyMessage: 'Sin acreedores en los filtros seleccionados.',
+            emptyMessage: 'Sin clientes en los filtros seleccionados.',
           },
         ],
       };
@@ -982,8 +999,7 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
   };
 
   const handleExportExcel = () => {
-    if (reportKind === 'general' && generalData) {
-      const t = generalData.totales;
+    if (reportKind === 'general' && generalData && generalAudit) {
       exportToExcel(`reporte_general_${generalYear}`, [
         {
           name: 'Reporte General',
@@ -994,14 +1010,14 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
             { header: 'Importe', align: 'right', type: 'number' },
           ],
           rows: [
-            ['Ventas y utilidades', 'Ventas (Bs)', t.VentasBs],
-            ['Ventas y utilidades', 'Utilidades (Bs)', t.UtilidadesBs],
-            ['Ventas y utilidades', 'Compras (Bs)', t.ComprasBs],
-            ['Desembolsos', 'Sueldos pagados (Bs)', t.SueldosPagadosBs],
-            ['Desembolsos', 'Pagos a clientes (Bs)', t.PagosAcreedoresBs],
-            ['Desembolsos', 'Capital pagado (Bs)', t.CapitalBs],
-            ['Desembolsos', 'Intereses pagados (Bs)', t.InteresesBs],
-            ['Desembolsos', 'Total desembolsos (Bs)', t.TotalDesembolsosBs],
+            ['Ventas y utilidades', 'Ventas (Bs)', generalAudit.ventasBs],
+            ['Ventas y utilidades', 'Utilidades (Bs)', generalAudit.utilidadesBs],
+            ['Ventas y utilidades', 'Compras (Bs)', generalAudit.comprasBs],
+            ['Desembolsos', 'Sueldos pagados (Bs)', generalAudit.sueldosPagadosDesembolsoBs],
+            ['Desembolsos', 'Pagos a clientes (Bs)', generalAudit.pagosClientesBs],
+            ['Desembolsos', 'Capital pagado (Bs)', generalAudit.capitalBs],
+            ['Desembolsos', 'Intereses pagados (Bs)', generalAudit.interesesBs],
+            ['Desembolsos', 'Total desembolsos (Bs)', generalAudit.totalDesembolsosBs],
             ...(generalBalances.hasOpening
               ? [
                   ['Cuentas por pagar', 'Saldo inicial (Bs)', generalBalances.saldoInicialBs],
@@ -1010,8 +1026,9 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
               : []),
             ['Cuentas por pagar', 'Saldo al cierre (Bs)', generalBalances.saldoCierreBs],
             ['Cuentas por pagar', 'Saldo al cierre (USD)', generalBalances.saldoCierreUsd],
-            ['Sueldos', 'Total planilla (Bs)', generalData.sueldos?.totalBs ?? 0],
-            ['Sueldos', 'Total pagado (Bs)', generalData.sueldos?.pagadoBs ?? 0],
+            ['Sueldos', 'Total planilla (Bs)', generalAudit.sueldosTotalBs],
+            ['Sueldos', 'Total pagado (Bs)', generalAudit.sueldosPagadoBs],
+            ['Sueldos', 'Pendiente (Bs)', generalAudit.sueldosPendienteBs],
           ],
         },
       ]);
@@ -1083,13 +1100,13 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
           },
         ]);
       } else {
-        exportToExcel(`reporte_cuentas_por_pagar_acreedores`, [
+        exportToExcel(`reporte_cuentas_por_pagar_clientes`, [
           summarySheet,
           {
-            name: 'Por acreedor',
-            title: `TIENDA IBNIAS — Por acreedor (${cxpReport.periodLabel} · ${cxpStatusLabel})`,
+            name: 'Por cliente',
+            title: `TIENDA IBNIAS — Por cliente (${cxpReport.periodLabel} · ${cxpStatusLabel})`,
             columns: [
-              { header: 'Acreedor' },
+              { header: 'Cliente' },
               { header: 'Movimientos', align: 'right', type: 'number' },
               { header: 'Saldo al cierre (Bs)', align: 'right', type: 'number' },
               { header: 'Saldo al cierre (USD)', align: 'right', type: 'number' },
@@ -1263,14 +1280,14 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
         data-report-sticky-filters="true"
         className="sticky top-0 z-20 bg-[#f3f5f8] -mt-[14px] pt-[14px] pb-2"
       >
-        <div className="bg-white rounded-2xl border border-slate-200/90 p-2.5 sm:p-3 space-y-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-          {/* Switch segmentado de vistas (Sueldos y Cuentas por pagar) */}
-          {(isSueldos || isDeudas) && (
-            <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="bg-white rounded-2xl border border-slate-200/90 p-2.5 sm:p-3 space-y-2 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          {/* Fila 1 en PC: Switch de vista + Período + Año/Mes/Fechas + Criterio directo + Actualizando */}
+          <div className="flex flex-col md:flex-row md:flex-wrap md:items-center gap-2">
+            {(isSueldos || isDeudas) && (
               <div
                 role="tablist"
                 aria-label={isSueldos ? 'Vista de reporte de sueldos' : 'Vista de reporte de cuentas por pagar'}
-                className="inline-flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200/80 w-full sm:w-auto"
+                className="inline-flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200/80 w-full md:w-auto shrink-0"
               >
                 {isSueldos ? (
                   <>
@@ -1279,7 +1296,7 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
                       role="tab"
                       aria-selected={sueldosViewMode === 'pagos'}
                       onClick={() => setSueldosViewMode('pagos')}
-                      className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                      className={`flex-1 md:flex-none px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                         sueldosViewMode === 'pagos'
                           ? 'bg-white text-[#D20201] shadow-2xs border border-[#FBC5C5]/70'
                           : 'text-slate-600 hover:text-slate-900'
@@ -1292,7 +1309,7 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
                       role="tab"
                       aria-selected={sueldosViewMode === 'trabajadores'}
                       onClick={() => setSueldosViewMode('trabajadores')}
-                      className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                      className={`flex-1 md:flex-none px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                         sueldosViewMode === 'trabajadores'
                           ? 'bg-white text-[#D20201] shadow-2xs border border-[#FBC5C5]/70'
                           : 'text-slate-600 hover:text-slate-900'
@@ -1308,7 +1325,7 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
                       role="tab"
                       aria-selected={cxpViewMode === 'movimientos'}
                       onClick={() => setCxpViewMode('movimientos')}
-                      className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                      className={`flex-1 md:flex-none px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                         cxpViewMode === 'movimientos'
                           ? 'bg-white text-[#D20201] shadow-2xs border border-[#FBC5C5]/70'
                           : 'text-slate-600 hover:text-slate-900'
@@ -1321,111 +1338,99 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
                       role="tab"
                       aria-selected={cxpViewMode === 'acreedores'}
                       onClick={() => setCxpViewMode('acreedores')}
-                      className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                      className={`flex-1 md:flex-none px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                         cxpViewMode === 'acreedores'
                           ? 'bg-white text-[#D20201] shadow-2xs border border-[#FBC5C5]/70'
                           : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
-                      Por acreedor
+                      Por cliente
                     </button>
                   </>
                 )}
               </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+              <CustomSelect
+                value={activePeriodMode}
+                onChange={handlePeriodModeChange}
+                size="sm"
+                ariaLabel="Período"
+                sheetTitle="Seleccionar período"
+                className="w-[152px] sm:w-[158px]"
+                buttonClassName="font-semibold"
+                options={periodOptions}
+              />
+
+              {(activePeriodMode === 'mensual' || activePeriodMode === 'anual') && (
+                <CustomSelect
+                  value={activeYear}
+                  onChange={handleYearChange}
+                  size="sm"
+                  ariaLabel="Año"
+                  sheetTitle="Seleccionar año"
+                  className="w-[88px]"
+                  buttonClassName="font-semibold tabular-nums"
+                  options={yearOptions}
+                />
+              )}
+
+              {activePeriodMode === 'mensual' && (
+                <CustomSelect
+                  value={activeMonth}
+                  onChange={handleMonthChange}
+                  size="sm"
+                  ariaLabel="Mes"
+                  sheetTitle="Seleccionar mes"
+                  className="w-[124px]"
+                  buttonClassName="font-semibold"
+                  options={MONTH_NAMES_ES.map((m, idx) => ({
+                    value: String(idx + 1),
+                    label: m,
+                  }))}
+                />
+              )}
+
+              {activePeriodMode === 'personalizado' && (
+                <button
+                  type="button"
+                  onClick={openDateModal}
+                  data-report-dates-btn="true"
+                  title={activePeriodDescription}
+                  className={`h-9 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 ${ADMIN_BTN_SECONDARY}`}
+                >
+                  <Calendar className="h-3.5 w-3.5 text-[#D20201] shrink-0" />
+                  <span>Fechas</span>
+                </button>
+              )}
+
+              {isSueldos && (
+                <CustomSelect
+                  value={sueldosCriterio}
+                  onChange={(val) => setSueldosCriterio(val as SueldosReportCriterio)}
+                  size="sm"
+                  ariaLabel="Criterio de agrupación"
+                  sheetTitle="Criterio de agrupación"
+                  className="w-[184px] sm:w-[196px]"
+                  buttonClassName="font-semibold"
+                  options={[
+                    { value: 'PAGADO', label: 'Por fecha de pago' },
+                    { value: 'TRABAJADO', label: 'Por período de sueldo' },
+                  ]}
+                />
+              )}
 
               {isBackgroundUpdating && (
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500 ml-auto shrink-0">
                   <Loader2 className="h-3.5 w-3.5 text-[#D20201] animate-spin" />
-                  <span>Actualizando</span>
+                  <span className="hidden sm:inline">Actualizando</span>
                 </span>
               )}
             </div>
-          )}
-
-          {/* Filtros principales siempre visibles */}
-          <div className="flex flex-wrap items-center gap-2">
-            <CustomSelect
-              value={activePeriodMode}
-              onChange={handlePeriodModeChange}
-              size="sm"
-              ariaLabel="Período"
-              sheetTitle="Seleccionar período"
-              className="w-[154px] sm:w-[162px]"
-              buttonClassName="font-semibold"
-              options={periodOptions}
-            />
-
-            {(activePeriodMode === 'mensual' || activePeriodMode === 'anual') && (
-              <CustomSelect
-                value={activeYear}
-                onChange={handleYearChange}
-                size="sm"
-                ariaLabel="Año"
-                sheetTitle="Seleccionar año"
-                className="w-[92px]"
-                buttonClassName="font-semibold tabular-nums"
-                options={yearOptions}
-              />
-            )}
-
-            {activePeriodMode === 'mensual' && (
-              <CustomSelect
-                value={activeMonth}
-                onChange={handleMonthChange}
-                size="sm"
-                ariaLabel="Mes"
-                sheetTitle="Seleccionar mes"
-                className="w-[130px]"
-                buttonClassName="font-semibold"
-                options={MONTH_NAMES_ES.map((m, idx) => ({
-                  value: String(idx + 1),
-                  label: m,
-                }))}
-              />
-            )}
-
-            {activePeriodMode === 'personalizado' && (
-              <button
-                type="button"
-                onClick={openDateModal}
-                data-report-dates-btn="true"
-                title={activePeriodDescription}
-                className={`h-9 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 ${ADMIN_BTN_SECONDARY}`}
-              >
-                <Calendar className="h-3.5 w-3.5 text-[#D20201] shrink-0" />
-                <span>Fechas</span>
-              </button>
-            )}
-
-            {isSueldos && (
-              <button
-                type="button"
-                onClick={() => setSueldosFiltersOpen(true)}
-                data-sueldos-filters-btn="true"
-                aria-label="Filtros adicionales de sueldos"
-                className={`h-9 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition cursor-pointer ${
-                  sueldosCriterio !== 'PAGADO'
-                    ? 'bg-[#FFF2F2] text-[#D20201] border border-[#FBC5C5] hover:bg-[#FEE4E4]'
-                    : ADMIN_BTN_SECONDARY
-                }`}
-              >
-                <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
-                <span>Filtros</span>
-                {sueldosCriterio !== 'PAGADO' && (
-                  <span
-                    className="h-1.5 w-1.5 rounded-full bg-[#D20201] shrink-0"
-                    aria-hidden="true"
-                  />
-                )}
-              </button>
-            )}
-
-            {isGeneral && generalLoading && (
-              <Loader2 className="h-4 w-4 text-[#D20201] animate-spin shrink-0 ml-auto" />
-            )}
           </div>
 
-          {/* Barra independiente de estado del trabajador (Sueldos) */}
+          {/* Fila 2: Estado del trabajador (Sueldos) */}
           {isSueldos && (
             <div
               data-sueldos-status-bar="true"
@@ -1454,7 +1459,7 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
                       type="button"
                       aria-pressed={selected}
                       onClick={() => setSueldosStatusFilter(opt.value)}
-                      className={`h-7 px-3 rounded-full text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                      className={`h-7 px-3 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                         selected
                           ? 'bg-[#D20201] text-white shadow-2xs'
                           : 'bg-slate-100 text-slate-700 hover:bg-slate-200/80'
@@ -1468,7 +1473,7 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
             </div>
           )}
 
-          {/* Barra independiente de estado de cuenta (Cuentas por pagar) */}
+          {/* Fila 2: Estado de cuenta (Cuentas por pagar) */}
           {isDeudas && (
             <div
               data-cxp-status-bar="true"
@@ -1497,7 +1502,7 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
                       type="button"
                       aria-pressed={selected}
                       onClick={() => setCxpStatusFilter(opt.value)}
-                      className={`h-7 px-3 rounded-full text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                      className={`h-7 px-3 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                         selected
                           ? 'bg-[#D20201] text-white shadow-2xs'
                           : 'bg-slate-100 text-slate-700 hover:bg-slate-200/80'
@@ -1573,7 +1578,7 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
     return (
       <div
         data-cxp-kpi-strip="true"
-        className="p-3 border-b border-slate-200 bg-slate-50/70 rounded-t-2xl grid grid-cols-2 lg:grid-cols-4 gap-3"
+        className="p-3 border-b border-slate-200 bg-white rounded-t-2xl grid grid-cols-2 lg:grid-cols-4 gap-3"
       >
         {cards.map((card) => (
           <div key={card.label} className="min-w-0">
@@ -1636,264 +1641,268 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
 
           {generalLoading && !generalData ? (
             <div className={ADMIN_CARD_CLASS + ' p-8 flex items-center justify-center gap-2 text-xs text-slate-500'}>
-              <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+              <Loader2 className="h-4 w-4 animate-spin text-[#D20201]" />
               <span>Generando reporte...</span>
             </div>
-          ) : generalData ? (
-            (() => {
-              const t = generalData.totales;
-              const margen =
-                t.VentasBs > 0 ? Math.round((t.UtilidadesBs / t.VentasBs) * 10000) / 100 : null;
-              const sueldosTotal = generalData.sueldos?.totalBs ?? 0;
-              const sueldosPagado = generalData.sueldos?.pagadoBs ?? t.SueldosPagadosBs ?? 0;
-              const sueldosPendiente = Math.max(0, sueldosTotal - sueldosPagado);
-              const prestamosBs =
-                generalData.deudas?.totales?.PrestamosBs ??
-                (generalData.deudas?.registroGeneral || []).reduce(
-                  (acc, m) => acc + (Number(m.Prestamo) || 0),
-                  0
-                );
+          ) : generalData && generalAudit ? (
+            <div
+              data-general-report-sheet="true"
+              className="bg-white rounded-2xl border border-slate-200 shadow-2xs md:max-w-3xl md:mx-auto md:px-10 md:py-8 md:shadow-sm divide-y divide-slate-200 md:divide-y-0 md:space-y-6"
+            >
+              {/* Encabezado formal de documento blanco en computadora */}
+              <div className="hidden md:flex items-end justify-between gap-4 pb-4 border-b-2 border-[#D20201]">
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#D20201]">
+                    Tienda Ibnias
+                  </p>
+                  <h2 className="text-xl font-bold text-black tracking-tight mt-0.5">
+                    Reporte General
+                  </h2>
+                  <p className="text-xs font-medium text-slate-600 mt-0.5">
+                    Período: {generalPeriodDescription}
+                  </p>
+                </div>
+                <p className="text-xs font-medium text-slate-500 tabular-nums whitespace-nowrap">
+                  Fecha: {formatDateES(todayISO)}
+                </p>
+              </div>
 
-              return (
-                <div className={ADMIN_CARD_CLASS + ' divide-y divide-slate-200'}>
-                  {/* Sección 1: Ventas y utilidades */}
-                  <div className="p-4">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
-                      1. Ventas y utilidades
-                    </h3>
-                    <div className="divide-y divide-slate-100 text-xs sm:text-sm">
-                      <div className="py-1.5 flex items-center justify-between gap-2">
-                        <span className="text-slate-700">Ventas</span>
-                        <span
-                          className={`font-bold tabular-nums whitespace-nowrap ${
-                            t.VentasBs > 0 ? ADMIN_FIN_TONE.salesText : ADMIN_FIN_TONE.zeroText
-                          }`}
-                        >
-                          {formatBs(t.VentasBs)}
-                        </span>
-                      </div>
-                      <div className="py-1.5 flex items-center justify-between gap-2">
-                        <span className="text-slate-700">Utilidades</span>
-                        <span
-                          className={`font-bold tabular-nums whitespace-nowrap ${
-                            t.UtilidadesBs > 0 ? ADMIN_FIN_TONE.infoText : ADMIN_FIN_TONE.zeroText
-                          }`}
-                        >
-                          {formatBs(t.UtilidadesBs)}
-                        </span>
-                      </div>
-                      <div className="py-1.5 flex items-center justify-between gap-2">
-                        <span className="text-slate-700">Margen de utilidad</span>
-                        <span
-                          className={`font-semibold tabular-nums whitespace-nowrap ${
-                            margen !== null && margen > 0
-                              ? ADMIN_FIN_TONE.infoText
-                              : ADMIN_FIN_TONE.zeroText
-                          }`}
-                        >
-                          {formatPercentES(margen)}
-                        </span>
-                      </div>
-                      <div className="py-1.5 flex items-center justify-between gap-2">
-                        <span className="text-slate-700">Compras</span>
-                        <span
-                          className={`font-semibold tabular-nums whitespace-nowrap ${
-                            t.ComprasBs > 0 ? ADMIN_FIN_TONE.expenseText : ADMIN_FIN_TONE.zeroText
-                          }`}
-                        >
-                          {formatBs(t.ComprasBs)}
-                        </span>
-                      </div>
-                    </div>
+              {/* Sección 1: Ventas y utilidades */}
+              <div className="p-4 md:p-0">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 md:text-[#D20201] md:pb-1.5 md:border-b md:border-[#D20201]/35 mb-2">
+                  1. Ventas y utilidades
+                </h3>
+                <div className="divide-y divide-slate-100 md:divide-slate-200/80 text-xs sm:text-sm">
+                  <div className="py-1.5 md:py-2 flex items-center justify-between gap-2">
+                    <span className="text-slate-700 md:text-black">Ventas</span>
+                    <span
+                      className={`font-bold tabular-nums whitespace-nowrap text-right ${
+                        generalAudit.ventasBs > 0 ? ADMIN_FIN_TONE.salesText : ADMIN_FIN_TONE.zeroText
+                      } md:text-black`}
+                    >
+                      {formatBs(generalAudit.ventasBs)}
+                    </span>
                   </div>
-
-                  {/* Sección 2: Desembolsos */}
-                  <div className="p-4">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
-                      2. Desembolsos
-                    </h3>
-                    <div className="divide-y divide-slate-100 text-xs sm:text-sm">
-                      <div className="py-1.5 flex items-center justify-between gap-2">
-                        <span className="text-slate-700">Sueldos pagados</span>
-                        <span
-                          className={`font-semibold tabular-nums whitespace-nowrap ${
-                            t.SueldosPagadosBs > 0
-                              ? ADMIN_FIN_TONE.expenseText
-                              : ADMIN_FIN_TONE.zeroText
-                          }`}
-                        >
-                          {formatBs(t.SueldosPagadosBs)}
-                        </span>
-                      </div>
-                      <div className="py-1.5 flex items-center justify-between gap-2">
-                        <span className="text-slate-700">Pagos a clientes</span>
-                        <span
-                          className={`font-semibold tabular-nums whitespace-nowrap ${
-                            t.PagosAcreedoresBs > 0
-                              ? ADMIN_FIN_TONE.expenseText
-                              : ADMIN_FIN_TONE.zeroText
-                          }`}
-                        >
-                          {formatBs(t.PagosAcreedoresBs)}
-                        </span>
-                      </div>
-                      <div className="py-1.5 flex items-center justify-between gap-2">
-                        <span className="text-slate-500 pl-3">Capital pagado</span>
-                        <span className="font-medium text-slate-700 tabular-nums whitespace-nowrap">
-                          {formatBs(t.CapitalBs)}
-                        </span>
-                      </div>
-                      <div className="py-1.5 flex items-center justify-between gap-2">
-                        <span className="text-slate-500 pl-3">Intereses pagados</span>
-                        <span className="font-medium text-slate-700 tabular-nums whitespace-nowrap">
-                          {formatBs(t.InteresesBs)}
-                        </span>
-                      </div>
-                      <div className="pt-2 mt-1 flex items-center justify-between gap-2">
-                        <span className="font-bold text-slate-900">Total desembolsos</span>
-                        <span className="font-bold text-slate-900 tabular-nums whitespace-nowrap">
-                          {formatBs(t.TotalDesembolsosBs)}
-                        </span>
-                      </div>
-                    </div>
+                  <div className="py-1.5 md:py-2 flex items-center justify-between gap-2">
+                    <span className="text-slate-700 md:text-black">Utilidades</span>
+                    <span
+                      className={`font-bold tabular-nums whitespace-nowrap text-right ${
+                        generalAudit.utilidadesBs > 0 ? ADMIN_FIN_TONE.infoText : ADMIN_FIN_TONE.zeroText
+                      } md:text-black`}
+                    >
+                      {formatBs(generalAudit.utilidadesBs)}
+                    </span>
                   </div>
-
-                  {/* Sección 3: Cuentas por pagar */}
-                  <div className="p-4">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
-                      3. Cuentas por pagar
-                    </h3>
-                    <div className="divide-y divide-slate-100 text-xs sm:text-sm">
-                      {generalBalances.hasOpening && (
-                        <>
-                          <div className="py-1.5 flex items-center justify-between gap-2">
-                            <span className="text-slate-700">Saldo inicial Bs</span>
-                            <span
-                              className={`font-semibold tabular-nums whitespace-nowrap ${
-                                generalBalances.saldoInicialBs > 0
-                                  ? 'text-slate-800'
-                                  : ADMIN_FIN_TONE.zeroText
-                              }`}
-                            >
-                              {formatBs(generalBalances.saldoInicialBs)}
-                            </span>
-                          </div>
-                          <div className="py-1.5 flex items-center justify-between gap-2">
-                            <span className="text-slate-700">Saldo inicial USD</span>
-                            <span
-                              className={`font-semibold tabular-nums whitespace-nowrap ${
-                                generalBalances.saldoInicialUsd > 0
-                                  ? 'text-slate-800'
-                                  : ADMIN_FIN_TONE.zeroText
-                              }`}
-                            >
-                              {formatUsd(generalBalances.saldoInicialUsd)}
-                            </span>
-                          </div>
-                        </>
-                      )}
-                      <div className="py-1.5 flex items-center justify-between gap-2">
-                        <span className="text-slate-700">Préstamos recibidos</span>
-                        <span
-                          className={`font-semibold tabular-nums whitespace-nowrap ${
-                            prestamosBs > 0 ? ADMIN_FIN_TONE.expenseText : ADMIN_FIN_TONE.zeroText
-                          }`}
-                        >
-                          {formatBs(prestamosBs)}
-                        </span>
-                      </div>
-                      <div className="py-1.5 flex items-center justify-between gap-2">
-                        <span className="text-slate-700">Pagos efectuados</span>
-                        <span
-                          className={`font-semibold tabular-nums whitespace-nowrap ${
-                            t.PagosAcreedoresBs > 0
-                              ? ADMIN_FIN_TONE.expenseText
-                              : ADMIN_FIN_TONE.zeroText
-                          }`}
-                        >
-                          {formatBs(t.PagosAcreedoresBs)}
-                        </span>
-                      </div>
-                      <div className="py-1.5 flex items-center justify-between gap-2">
-                        <span className="text-slate-700">
-                          Saldo al cierre Bs{' '}
-                          <span className="text-[11px] text-slate-400">
-                            ({formatDateES(generalCutoffISO)})
-                          </span>
-                        </span>
-                        <span
-                          className={`font-bold tabular-nums whitespace-nowrap ${
-                            generalBalances.saldoCierreBs > 0
-                              ? ADMIN_FIN_TONE.pendingText
-                              : ADMIN_FIN_TONE.zeroText
-                          }`}
-                        >
-                          {formatBs(generalBalances.saldoCierreBs)}
-                        </span>
-                      </div>
-                      <div className="py-1.5 flex items-center justify-between gap-2">
-                        <span className="text-slate-700">
-                          Saldo al cierre USD{' '}
-                          <span className="text-[11px] text-slate-400">
-                            ({formatDateES(generalCutoffISO)})
-                          </span>
-                        </span>
-                        <span
-                          className={`font-bold tabular-nums whitespace-nowrap ${
-                            generalBalances.saldoCierreUsd > 0
-                              ? ADMIN_FIN_TONE.pendingText
-                              : ADMIN_FIN_TONE.zeroText
-                          }`}
-                        >
-                          {formatUsd(generalBalances.saldoCierreUsd)}
-                        </span>
-                      </div>
-                    </div>
+                  <div className="py-1.5 md:py-2 flex items-center justify-between gap-2">
+                    <span className="text-slate-700 md:text-black">Margen de utilidad</span>
+                    <span
+                      className={`font-semibold tabular-nums whitespace-nowrap text-right ${
+                        generalAudit.margenPct !== null && generalAudit.margenPct > 0
+                          ? ADMIN_FIN_TONE.infoText
+                          : ADMIN_FIN_TONE.zeroText
+                      } md:text-black`}
+                    >
+                      {formatPercentES(generalAudit.margenPct)}
+                    </span>
                   </div>
-
-                  {/* Sección 4: Sueldos */}
-                  <div className="p-4">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
-                      4. Sueldos
-                    </h3>
-                    <div className="divide-y divide-slate-100 text-xs sm:text-sm">
-                      <div className="py-1.5 flex items-center justify-between gap-2">
-                        <span className="text-slate-700">Total planilla</span>
-                        <span
-                          className={`font-semibold tabular-nums whitespace-nowrap ${
-                            sueldosTotal > 0 ? 'text-slate-900' : ADMIN_FIN_TONE.zeroText
-                          }`}
-                        >
-                          {formatBs(sueldosTotal)}
-                        </span>
-                      </div>
-                      <div className="py-1.5 flex items-center justify-between gap-2">
-                        <span className="text-slate-700">Total pagado</span>
-                        <span
-                          className={`font-semibold tabular-nums whitespace-nowrap ${
-                            sueldosPagado > 0 ? ADMIN_FIN_TONE.salesText : ADMIN_FIN_TONE.zeroText
-                          }`}
-                        >
-                          {formatBs(sueldosPagado)}
-                        </span>
-                      </div>
-                      <div className="py-1.5 flex items-center justify-between gap-2">
-                        <span className="text-slate-700">Pendiente</span>
-                        <span
-                          className={`font-bold tabular-nums whitespace-nowrap ${
-                            sueldosPendiente > 0
-                              ? ADMIN_FIN_TONE.pendingText
-                              : ADMIN_FIN_TONE.zeroText
-                          }`}
-                        >
-                          {formatBs(sueldosPendiente)}
-                        </span>
-                      </div>
-                    </div>
+                  <div className="py-1.5 md:py-2 flex items-center justify-between gap-2">
+                    <span className="text-slate-700 md:text-black">Compras</span>
+                    <span
+                      className={`font-semibold tabular-nums whitespace-nowrap text-right ${
+                        generalAudit.comprasBs > 0 ? ADMIN_FIN_TONE.expenseText : ADMIN_FIN_TONE.zeroText
+                      } md:text-black`}
+                    >
+                      {formatBs(generalAudit.comprasBs)}
+                    </span>
                   </div>
                 </div>
-              );
-            })()
+              </div>
+
+              {/* Sección 2: Desembolsos */}
+              <div className="p-4 md:p-0">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 md:text-[#D20201] md:pb-1.5 md:border-b md:border-[#D20201]/35 mb-2">
+                  2. Desembolsos
+                </h3>
+                <div className="divide-y divide-slate-100 md:divide-slate-200/80 text-xs sm:text-sm">
+                  <div className="py-1.5 md:py-2 flex items-center justify-between gap-2">
+                    <span className="text-slate-700 md:text-black">Sueldos pagados</span>
+                    <span
+                      className={`font-semibold tabular-nums whitespace-nowrap text-right ${
+                        generalAudit.sueldosPagadosDesembolsoBs > 0
+                          ? ADMIN_FIN_TONE.expenseText
+                          : ADMIN_FIN_TONE.zeroText
+                      } md:text-black`}
+                    >
+                      {formatBs(generalAudit.sueldosPagadosDesembolsoBs)}
+                    </span>
+                  </div>
+                  <div className="py-1.5 md:py-2 flex items-center justify-between gap-2">
+                    <span className="text-slate-700 md:text-black">Pagos a clientes</span>
+                    <span
+                      className={`font-semibold tabular-nums whitespace-nowrap text-right ${
+                        generalAudit.pagosClientesBs > 0
+                          ? ADMIN_FIN_TONE.expenseText
+                          : ADMIN_FIN_TONE.zeroText
+                      } md:text-black`}
+                    >
+                      {formatBs(generalAudit.pagosClientesBs)}
+                    </span>
+                  </div>
+                  <div className="py-1.5 md:py-2 flex items-center justify-between gap-2">
+                    <span className="text-slate-500 md:text-slate-700 pl-3">Capital pagado</span>
+                    <span className="font-medium text-slate-700 md:text-black tabular-nums whitespace-nowrap text-right">
+                      {formatBs(generalAudit.capitalBs)}
+                    </span>
+                  </div>
+                  <div className="py-1.5 md:py-2 flex items-center justify-between gap-2">
+                    <span className="text-slate-500 md:text-slate-700 pl-3">Intereses pagados</span>
+                    <span className="font-medium text-slate-700 md:text-black tabular-nums whitespace-nowrap text-right">
+                      {formatBs(generalAudit.interesesBs)}
+                    </span>
+                  </div>
+                  <div className="pt-2 md:pt-2.5 mt-1 border-t border-slate-200 md:border-slate-800 flex items-center justify-between gap-2">
+                    <span className="font-bold text-slate-900 md:text-black">Total desembolsos</span>
+                    <span className="font-bold text-slate-900 md:text-black tabular-nums whitespace-nowrap text-right">
+                      {formatBs(generalAudit.totalDesembolsosBs)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Sección 3: Cuentas por pagar */}
+              <div className="p-4 md:p-0">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 md:text-[#D20201] md:pb-1.5 md:border-b md:border-[#D20201]/35 mb-2">
+                  3. Cuentas por pagar
+                </h3>
+                <div className="divide-y divide-slate-100 md:divide-slate-200/80 text-xs sm:text-sm">
+                  {generalBalances.hasOpening && (
+                    <>
+                      <div className="py-1.5 md:py-2 flex items-center justify-between gap-2">
+                        <span className="text-slate-700 md:text-black">Saldo inicial Bs</span>
+                        <span
+                          className={`font-semibold tabular-nums whitespace-nowrap text-right ${
+                            generalBalances.saldoInicialBs > 0
+                              ? 'text-slate-800'
+                              : ADMIN_FIN_TONE.zeroText
+                          } md:text-black`}
+                        >
+                          {formatBs(generalBalances.saldoInicialBs)}
+                        </span>
+                      </div>
+                      <div className="py-1.5 md:py-2 flex items-center justify-between gap-2">
+                        <span className="text-slate-700 md:text-black">Saldo inicial USD</span>
+                        <span
+                          className={`font-semibold tabular-nums whitespace-nowrap text-right ${
+                            generalBalances.saldoInicialUsd > 0
+                              ? 'text-slate-800'
+                              : ADMIN_FIN_TONE.zeroText
+                          } md:text-black`}
+                        >
+                          {formatUsd(generalBalances.saldoInicialUsd)}
+                        </span>
+                      </div>
+                    </>
+                  )}
+                  <div className="py-1.5 md:py-2 flex items-center justify-between gap-2">
+                    <span className="text-slate-700 md:text-black">Préstamos recibidos</span>
+                    <span
+                      className={`font-semibold tabular-nums whitespace-nowrap text-right ${
+                        generalAudit.prestamosBs > 0 ? ADMIN_FIN_TONE.expenseText : ADMIN_FIN_TONE.zeroText
+                      } md:text-black`}
+                    >
+                      {formatBs(generalAudit.prestamosBs)}
+                    </span>
+                  </div>
+                  <div className="py-1.5 md:py-2 flex items-center justify-between gap-2">
+                    <span className="text-slate-700 md:text-black">Pagos efectuados</span>
+                    <span
+                      className={`font-semibold tabular-nums whitespace-nowrap text-right ${
+                        generalAudit.pagosClientesBs > 0
+                          ? ADMIN_FIN_TONE.expenseText
+                          : ADMIN_FIN_TONE.zeroText
+                      } md:text-black`}
+                    >
+                      {formatBs(generalAudit.pagosClientesBs)}
+                    </span>
+                  </div>
+                  <div className="py-1.5 md:py-2 flex items-center justify-between gap-2 border-t border-slate-200 md:border-slate-800/40">
+                    <span className="font-semibold md:font-bold text-slate-800 md:text-black">
+                      Saldo al cierre Bs{' '}
+                      <span className="text-[11px] font-normal text-slate-500">
+                        ({formatDateES(generalCutoffISO)})
+                      </span>
+                    </span>
+                    <span
+                      className={`font-bold tabular-nums whitespace-nowrap text-right ${
+                        generalBalances.saldoCierreBs > 0
+                          ? ADMIN_FIN_TONE.pendingText
+                          : ADMIN_FIN_TONE.zeroText
+                      } md:text-black`}
+                    >
+                      {formatBs(generalBalances.saldoCierreBs)}
+                    </span>
+                  </div>
+                  <div className="py-1.5 md:py-2 flex items-center justify-between gap-2">
+                    <span className="font-semibold md:font-bold text-slate-800 md:text-black">
+                      Saldo al cierre USD{' '}
+                      <span className="text-[11px] font-normal text-slate-500">
+                        ({formatDateES(generalCutoffISO)})
+                      </span>
+                    </span>
+                    <span
+                      className={`font-bold tabular-nums whitespace-nowrap text-right ${
+                        generalBalances.saldoCierreUsd > 0
+                          ? ADMIN_FIN_TONE.pendingText
+                          : ADMIN_FIN_TONE.zeroText
+                      } md:text-black`}
+                    >
+                      {formatUsd(generalBalances.saldoCierreUsd)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Sección 4: Sueldos */}
+              <div className="p-4 md:p-0">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 md:text-[#D20201] md:pb-1.5 md:border-b md:border-[#D20201]/35 mb-2">
+                  4. Sueldos
+                </h3>
+                <div className="divide-y divide-slate-100 md:divide-slate-200/80 text-xs sm:text-sm">
+                  <div className="py-1.5 md:py-2 flex items-center justify-between gap-2">
+                    <span className="text-slate-700 md:text-black">Total planilla</span>
+                    <span
+                      className={`font-bold tabular-nums whitespace-nowrap text-right ${
+                        generalAudit.sueldosTotalBs > 0 ? 'text-slate-900' : ADMIN_FIN_TONE.zeroText
+                      } md:text-black`}
+                    >
+                      {formatBs(generalAudit.sueldosTotalBs)}
+                    </span>
+                  </div>
+                  <div className="py-1.5 md:py-2 flex items-center justify-between gap-2">
+                    <span className="text-slate-700 md:text-black">Total pagado</span>
+                    <span
+                      className={`font-semibold tabular-nums whitespace-nowrap text-right ${
+                        generalAudit.sueldosPagadoBs > 0 ? ADMIN_FIN_TONE.salesText : ADMIN_FIN_TONE.zeroText
+                      } md:text-black`}
+                    >
+                      {formatBs(generalAudit.sueldosPagadoBs)}
+                    </span>
+                  </div>
+                  <div className="py-1.5 md:py-2 flex items-center justify-between gap-2">
+                    <span className="font-semibold md:font-bold text-slate-800 md:text-black">Pendiente</span>
+                    <span
+                      className={`font-bold tabular-nums whitespace-nowrap text-right ${
+                        generalAudit.sueldosPendienteBs > 0
+                          ? ADMIN_FIN_TONE.pendingText
+                          : ADMIN_FIN_TONE.zeroText
+                      } md:text-black`}
+                    >
+                      {formatBs(generalAudit.sueldosPendienteBs)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
           ) : null}
         </>
       )}
@@ -2081,7 +2090,7 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
             )
           ) : cxpReport.resumenPorAcreedor.length === 0 ? (
             <p className="p-6 text-center text-xs text-slate-500">
-              Sin acreedores en los filtros seleccionados.
+              Sin clientes en los filtros seleccionados.
             </p>
           ) : (
             <div data-cxp-summary-list="true" className="divide-y divide-slate-200/80">
@@ -2172,14 +2181,14 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
                     </button>
 
                     {expanded && (
-                      <div className="bg-slate-50/70 border-t border-slate-200/70 px-3.5 py-2.5 space-y-2.5">
+                      <div className="bg-white border-t border-slate-200/70 px-3.5 py-2.5 space-y-2.5">
                         {group.cuentas.map((cuenta) => (
                           <div
                             key={cuenta.key}
                             className="bg-white rounded-xl border border-slate-200/80 overflow-hidden"
                           >
                             {(group.cuentas.length > 1 || cuenta.modalidad === 'PLAN') && (
-                              <div className="px-3 py-2 bg-slate-50/90 border-b border-slate-200/70 flex items-center justify-between gap-2 flex-wrap">
+                              <div className="px-3 py-2 bg-white border-b border-slate-200/70 flex items-center justify-between gap-2 flex-wrap">
                                 <div className="flex items-center gap-1.5 min-w-0">
                                   <span className="text-[11px] font-bold text-slate-800 truncate">
                                     {cuenta.modalidad === 'PLAN'
@@ -2212,9 +2221,9 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
                               </p>
                             ) : (
                               <div className="overflow-x-auto">
-                                <table className="w-full text-xs border-separate border-spacing-0">
+                                <table className="w-full text-xs border-separate border-spacing-0 bg-white">
                                   <thead>
-                                    <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                                    <tr className="bg-white text-slate-700 border-b border-slate-200">
                                       <th className="py-1.5 px-2.5 text-left font-bold">Fecha</th>
                                       <th className="py-1.5 px-2.5 text-left font-bold">Detalle</th>
                                       <th className="py-1.5 px-2.5 text-left font-bold">Método</th>
@@ -2277,7 +2286,7 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
         <div className={ADMIN_CARD_CLASS + ' overflow-x-clip'}>
           <div
             data-sueldos-kpi-strip="true"
-            className={`p-3 border-b border-slate-200 bg-slate-50/70 rounded-t-2xl grid gap-3 ${
+            className={`p-3 border-b border-slate-200 bg-white rounded-t-2xl grid gap-3 ${
               sueldosReport.totalPendiente > 0
                 ? 'grid-cols-2 sm:grid-cols-3'
                 : 'grid-cols-2'
@@ -2480,11 +2489,11 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
                     </button>
 
                     {expanded && (
-                      <div className="bg-slate-50/70 border-t border-slate-200/70 px-3.5 py-2.5">
+                      <div className="bg-white border-t border-slate-200/70 px-3.5 py-2.5">
                         <div className="overflow-x-auto bg-white rounded-xl border border-slate-200/80">
-                          <table className="w-full text-xs border-separate border-spacing-0">
+                          <table className="w-full text-xs border-separate border-spacing-0 bg-white">
                             <thead>
-                              <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                              <tr className="bg-white text-slate-700 border-b border-slate-200">
                                 <th className="py-1.5 px-2.5 text-left font-bold">Fecha de pago</th>
                                 <th className="py-1.5 px-2.5 text-left font-bold">Concepto</th>
                                 <th className="py-1.5 px-2.5 text-left font-bold">Método</th>
@@ -2556,7 +2565,7 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
               title: 'Reporte general',
               meta: 'Resumen unificado de ventas, compras, sueldos y cuentas por pagar',
               icon: <FileBarChart2 />,
-              iconColorClass: 'text-violet-600',
+              variant: 'secondary',
               onClick: () => {
                 setActiveSection('general');
                 scrollAdminToTop();
@@ -2565,9 +2574,9 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
             {
               id: 'deudas',
               title: 'Cuentas por pagar',
-              meta: 'Movimientos cronológicos, saldos acumulados y resumen por acreedor',
+              meta: 'Movimientos cronológicos, saldos acumulados y resumen por cliente',
               icon: <Landmark />,
-              iconColorClass: 'text-[#D20201]',
+              variant: 'secondary',
               onClick: () => {
                 setActiveSection('deudas');
                 scrollAdminToTop();
@@ -2578,7 +2587,7 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
               title: 'Sueldos',
               meta: 'Historial de pagos, conceptos reales, recibos y resumen por trabajador',
               icon: <Users />,
-              iconColorClass: 'text-emerald-600',
+              variant: 'secondary',
               onClick: () => {
                 setActiveSection('sueldos');
                 scrollAdminToTop();
@@ -2616,92 +2625,6 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
       />
 
       {renderReportContent()}
-
-      {/* Modal compacto de criterio de fechas para Sueldos */}
-      {sueldosFiltersOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/45 flex items-center justify-center p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setSueldosFiltersOpen(false);
-          }}
-        >
-          <div
-            data-sueldos-filters-modal="true"
-            className="w-full max-w-xs bg-white rounded-2xl border border-slate-200 shadow-xl overflow-hidden"
-          >
-            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <SlidersHorizontal className="h-4 w-4 text-[#D20201]" />
-                <h3 className="text-sm font-bold text-slate-900">Filtros de sueldos</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSueldosFiltersOpen(false)}
-                aria-label="Cerrar"
-                className="h-7 w-7 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="p-4 space-y-2.5">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                Criterio de agrupación
-              </p>
-              <div className="space-y-1.5">
-                {(
-                  [
-                    {
-                      value: 'PAGADO',
-                      label: 'Por fecha de pago',
-                      desc: 'Filtra los pagos según la fecha real en que se efectuaron.',
-                    },
-                    {
-                      value: 'TRABAJADO',
-                      label: 'Por período de sueldo',
-                      desc: 'Filtra según el mes o período al que corresponde la planilla.',
-                    },
-                  ] as const
-                ).map((opt) => {
-                  const selected = sueldosCriterio === opt.value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      aria-pressed={selected}
-                      onClick={() => {
-                        setSueldosCriterio(opt.value);
-                        setSueldosFiltersOpen(false);
-                      }}
-                      className={`w-full px-3 py-2.5 rounded-xl border text-left transition cursor-pointer flex items-start justify-between gap-2.5 ${
-                        selected
-                          ? 'bg-[#FFF2F2] border-[#FBC5C5] text-[#D20201]'
-                          : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold">{opt.label}</p>
-                        <p
-                          className={`text-[11px] mt-0.5 ${
-                            selected ? 'text-[#9E0101]/80' : 'text-slate-500'
-                          }`}
-                        >
-                          {opt.desc}
-                        </p>
-                      </div>
-                      {selected && (
-                        <Check
-                          className="h-4 w-4 text-[#D20201] shrink-0 mt-0.5"
-                          strokeWidth={2.5}
-                        />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Modal compacto exclusivo para rango de fechas (Desde, Hasta, Aplicar) */}
       {dateModalOpen && (

@@ -208,12 +208,16 @@ export const AdminActionTileGrid: React.FC<AdminActionTileGridProps> = ({
   );
 };
 
+export const ADMIN_LIQUID_GLASS_ICON_CLASS = 'liquid-glass-icon';
+export const ADMIN_LIQUID_GLASS_ICON_ACTIVE_CLASS = 'liquid-glass-icon-active';
+
 export interface AdminSubmenuCardItem {
   id: string;
   title: string;
   meta?: string;
   icon: React.ReactNode;
   iconColorClass?: string;
+  variant?: 'primary' | 'secondary';
   onClick: () => void;
 }
 
@@ -231,35 +235,59 @@ export const AdminSubmenuGrid: React.FC<{
       data-admin-submenu-layout="vertical"
       className={`flex flex-col gap-2 w-full ${className}`}
     >
-      {items.map((item) => (
-        <button
-          key={item.id}
-          type="button"
-          onClick={item.onClick}
-          className="group w-full bg-white hover:bg-slate-50 active:scale-[0.995] border border-slate-200 hover:border-slate-300 rounded-xl px-3.5 py-2.5 shadow-2xs text-left transition flex items-center justify-between gap-3 min-h-[54px] cursor-pointer"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <span
-              className={`h-9 w-9 rounded-lg border border-slate-200/80 bg-slate-50/60 flex items-center justify-center shrink-0 [&>svg]:h-[18px] [&>svg]:w-[18px] ${
-                item.iconColorClass || 'text-blue-600'
-              }`}
-            >
-              {item.icon}
-            </span>
-            <div className="min-w-0">
-              <span className="block text-sm font-bold text-slate-900 leading-tight truncate">
-                {item.title}
+      {items.map((item) => {
+        const isPrimary = item.variant === 'primary';
+        return (
+          <button
+            key={item.id}
+            type="button"
+            data-submenu-variant={isPrimary ? 'primary' : 'secondary'}
+            onClick={item.onClick}
+            className={`group w-full active:scale-[0.995] border rounded-xl px-3.5 py-2.5 shadow-2xs text-left transition flex items-center justify-between gap-3 min-h-[54px] cursor-pointer ${
+              isPrimary
+                ? 'bg-[#D20201] hover:bg-[#B80201] border-[#D20201] text-white'
+                : 'bg-white hover:bg-slate-50 border-slate-200 hover:border-slate-300'
+            }`}
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span
+                className={`h-9 w-9 rounded-xl flex items-center justify-center shrink-0 [&>svg]:h-[18px] [&>svg]:w-[18px] ${
+                  isPrimary
+                    ? 'bg-white/15 border border-white/25 text-white'
+                    : 'liquid-glass-icon'
+                }`}
+              >
+                {item.icon}
               </span>
-              {item.meta && (
-                <span className="block text-[11px] font-medium text-slate-500 truncate mt-0.5 tabular-nums">
-                  {item.meta}
+              <div className="min-w-0">
+                <span
+                  className={`block text-sm font-bold leading-tight truncate ${
+                    isPrimary ? 'text-white' : 'text-slate-900'
+                  }`}
+                >
+                  {item.title}
                 </span>
-              )}
+                {item.meta && (
+                  <span
+                    className={`block text-[11px] font-medium truncate mt-0.5 tabular-nums ${
+                      isPrimary ? 'text-white/85' : 'text-slate-500'
+                    }`}
+                  >
+                    {item.meta}
+                  </span>
+                )}
+              </div>
             </div>
-          </div>
-          <ChevronRight className="h-4 w-4 text-slate-300 group-hover:text-slate-500 shrink-0 transition-colors" />
-        </button>
-      ))}
+            <ChevronRight
+              className={`h-4 w-4 shrink-0 transition-colors ${
+                isPrimary
+                  ? 'text-white/80 group-hover:text-white'
+                  : 'text-slate-300 group-hover:text-slate-500'
+              }`}
+            />
+          </button>
+        );
+      })}
     </div>
   );
 };

@@ -477,7 +477,7 @@ describe('2. Reporte de Sueldos — Conceptos reales, vistas y filtros', () => {
 describe('3 y 4. Recibos unificados de Sueldos y Cuentas por pagar', () => {
   it('Formatea importes de recibos con símbolo de moneda detrás del importe', () => {
     assert.equal(formatReceiptBs(1480.5), '1,480.50\u00A0Bs');
-    assert.equal(formatReceiptCurrency(500, 'USD'), '500.00\u00A0USD');
+    assert.equal(formatReceiptCurrency(500, 'USD'), '500.00\u00A0$');
   });
 
   it('Renderiza recibo de Sueldos con 3 columnas en negrita, concepto real, sin Periodo redundante, moneda detrás del importe y ~25mm para firmas', () => {

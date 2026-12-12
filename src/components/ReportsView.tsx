@@ -3,12 +3,10 @@ import {
   AlertTriangle,
   ArrowLeft,
   BarChart3,
-  Calendar,
   ChevronDown,
   ChevronRight,
   Edit3,
   FileSpreadsheet,
-  Filter,
   Gift,
   Loader2,
   RefreshCw,
@@ -61,6 +59,11 @@ import {
   getModuleMetaByHoja,
   getModuleMetaByOrigen,
 } from '../utils/generalModules';
+import {
+  buildVencidoEditRowValues,
+  computeVencidoTotal,
+  formatRegistroDisplay,
+} from '../utils/registrosDisplay';
 import { CustomSelect } from './CustomSelect';
 import { IdentityConfirmModal } from './IdentityConfirmModal';
 import { PrintableDocument, PrintDocumentModal } from './admin/PrintDocumentModal';
@@ -214,15 +217,25 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const [selectedMonth, setSelectedMonth] = useState<number>(new Date().getMonth() + 1);
   const [selectedDetalle, setSelectedDetalle] = useState<string>('todos');
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Filter Modal & Report Views
-  const [showFiltersModal, setShowFiltersModal] = useState(false);
+  // Report Views
   const [showReportView, setShowReportView] = useState(false);
   const [showMobileReportFilters, setShowMobileReportFilters] = useState(false);
   const [expandedReportCategories, setExpandedReportCategories] = useState<Set<string>>(
     () => new Set()
   );
   const [printDoc, setPrintDoc] = useState<PrintableDocument | null>(null);
+
+  useEffect(() => {
+    if (searchOpen) {
+      const id = window.requestAnimationFrame(() => {
+        searchInputRef.current?.focus();
+      });
+      return () => window.cancelAnimationFrame(id);
+    }
+  }, [searchOpen]);
 
   // Sync lock while mutating a module (blocks stale row edits/deletes until re-sync finishes)
   const [syncingMutationModule, setSyncingMutationModule] = useState<GeneralSyncModule | null>(null);
@@ -286,7 +299,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const [deleteVerifying, setDeleteVerifying] = useState(false);
   const pendingDeleteVerifyRef = useRef<(() => Promise<void>) | null>(null);
 
-  useRegisterBackModal(showFiltersModal, () => setShowFiltersModal(false));
   useRegisterBackModal(
     Boolean(editingItem),
     () => {
@@ -320,9 +332,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     'Tienes una edición, eliminación o confirmación en curso. Finaliza antes de actualizar.'
   );
 
-  // Desktop vs Mobile detection & Window-based Virtualization
+  // Desktop vs Mobile/Tablet detection & Window-based Virtualization
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 768px)').matches : true
+  );
+  const [isWideTable, setIsWideTable] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true
   );
   const listContainerRef = useRef<HTMLDivElement | null>(null);
   const [virtualRange, setVirtualRange] = useState<{ start: number; end: number }>({
@@ -333,10 +348,17 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const mq = window.matchMedia('(min-width: 768px)');
+    const mqWide = window.matchMedia('(min-width: 1024px)');
     const onChange = () => setIsDesktop(mq.matches);
+    const onWideChange = () => setIsWideTable(mqWide.matches);
     onChange();
+    onWideChange();
     mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
+    mqWide.addEventListener('change', onWideChange);
+    return () => {
+      mq.removeEventListener('change', onChange);
+      mqWide.removeEventListener('change', onWideChange);
+    };
   }, []);
 
   // Years from centralized records
@@ -413,7 +435,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
   // Window-based virtualization for long lists (> VIRTUAL_THRESHOLD)
   const useVirtual = filteredRecords.length > VIRTUAL_THRESHOLD;
-  const estimatedRowHeight = isDesktop ? 56 : 84;
+  const estimatedRowHeight = isWideTable ? 56 : 84;
 
   useEffect(() => {
     if (!useVirtual || showReportView) return;
@@ -763,7 +785,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       }
       const cant = parseInputNumber(editForm.cantidad);
       const pCompra = parseInputNumber(editForm.precioCompra);
-      const pVenta = editForm.precioVenta.trim() === '' ? 0 : parseInputNumber(editForm.precioVenta);
       if (!Number.isFinite(cant) || cant <= 0) {
         onErrorToast('Ingrese una cantidad válida mayor a 0.');
         return null;
@@ -772,14 +793,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         onErrorToast('Ingrese un precio de compra válido.');
         return null;
       }
-      if (!Number.isFinite(pVenta) || pVenta < 0) {
-        onErrorToast('Ingrese un precio de venta válido.');
-        return null;
-      }
-      const pCompraRounded = roundMoney2(pCompra);
-      const pVentaRounded = roundMoney2(pVenta);
-      const perdida = roundMoney2((pCompraRounded - pVentaRounded) * cant);
-      return [fechaDMY, cant, prod, pCompraRounded, pVentaRounded, perdida];
+      return buildVencidoEditRowValues({
+        fechaDMY,
+        cantidad: cant,
+        producto: prod,
+        precioCompra: pCompra,
+        existingRecord: editingItem,
+      });
     }
 
     if (hoja === 'Bonificaciones') {
@@ -1511,8 +1531,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     if (editingItem.hoja === 'Vencidos') {
       const c = parseInputNumber(editForm.cantidad);
       const pc = parseInputNumber(editForm.precioCompra);
-      const pv = parseInputNumber(editForm.precioVenta);
-      return ((Number.isFinite(pc) ? pc : 0) - (Number.isFinite(pv) ? pv : 0)) * (Number.isFinite(c) ? c : 0);
+      return computeVencidoTotal(c, pc);
     }
     if (editingItem.hoja === 'Bonificaciones') {
       const m = parseInputNumber(editForm.monto);
@@ -1528,12 +1547,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       label: ALL_ORIGEN_TAB_META.label,
       icon: ALL_ORIGEN_TAB_META.icon,
       iconContainerClass: ALL_ORIGEN_TAB_META.iconContainerClass,
+      iconColorClass: ALL_ORIGEN_TAB_META.iconColorClass,
     },
     ...GENERAL_MODULES_META.map((m) => ({
       id: m.origen,
       label: m.label,
       icon: m.icon,
       iconContainerClass: m.iconContainerClass,
+      iconColorClass: m.iconColorClass,
     })),
   ];
 
@@ -1697,7 +1718,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                           <div
                             className={`h-7 w-7 rounded-lg flex items-center justify-center shrink-0 ${meta.iconContainerClass}`}
                           >
-                            <Icon className="h-3.5 w-3.5" />
+                            <Icon className={`h-3.5 w-3.5 ${meta.iconColorClass}`} />
                           </div>
                           <span className="text-xs font-semibold text-slate-800 truncate">
                             {meta.label}
@@ -1809,8 +1830,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           {(selectedOrigen === 'todos' || selectedOrigen === 'Bonificaciones') && (
             <div className="rounded-2xl bg-[#EAF5EE] border border-[#CFE8D7] px-4 py-3.5 flex items-center justify-between gap-3 text-[#1B5E39]">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="h-9 w-9 rounded-xl bg-white/80 border border-[#A8D5BB] flex items-center justify-center shrink-0">
-                  <Gift className="h-4 w-4" />
+                <div className="h-9 w-9 rounded-xl liquid-glass-icon flex items-center justify-center shrink-0">
+                  <Gift className="h-4 w-4 text-[#9333EA]" />
                 </div>
                 <div className="min-w-0">
                   <p className="text-xs font-bold truncate">Bonificaciones (Separado)</p>
@@ -1836,16 +1857,32 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   // PANTALLA PRINCIPAL DE REGISTROS
   // ============================================================================
   return (
-    <div className="max-w-5xl mx-auto pb-6">
+    <div className="max-w-6xl mx-auto pb-6">
       {/* CABECERA PEGAJOSA (STICKY OPACA) */}
       <div className="sticky top-14 md:top-0 z-20 bg-slate-100 border-b border-slate-200 px-3 sm:px-5 py-2.5 space-y-2">
-        {/* Fila 1: Título y acciones principales */}
+        {/* Fila 1: Título y acciones principales (lupa, Reporte, Actualizar) */}
         <div className="flex items-center justify-between gap-2">
           <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight truncate">
             Registros
           </h1>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              data-registros-search-toggle="true"
+              onClick={() => setSearchOpen((prev) => !prev)}
+              aria-expanded={searchOpen}
+              aria-label={searchOpen ? 'Ocultar buscador' : 'Buscar registros'}
+              title={searchOpen ? 'Ocultar buscador' : 'Buscar por producto, detalle o fecha'}
+              className={`h-9 w-9 rounded-xl border flex items-center justify-center transition cursor-pointer ${
+                searchOpen || searchQuery.trim() !== ''
+                  ? 'border-[#F7B6B6] bg-[#FFF2F2] text-[#D20201]'
+                  : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-600'
+              }`}
+            >
+              <Search className="h-4 w-4" />
+            </button>
+
             <button
               type="button"
               onClick={() => {
@@ -1876,47 +1913,54 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           </div>
         </div>
 
-        {/* Fila 2: Buscador + Botón Filtros */}
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1 min-w-0">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar por producto, detalle o fecha..."
-              className="w-full h-9 rounded-xl border border-slate-200 bg-white pl-9 pr-8 text-xs sm:text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 h-6 w-6 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 flex items-center justify-center cursor-pointer"
-                aria-label="Limpiar búsqueda"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
+        {/* Buscador plegable (oculto inicialmente, enfocado al pulsar la lupa) */}
+        {searchOpen && (
+          <div className="flex items-center gap-1.5" data-registros-search-bar="true">
+            <div className="relative flex-1 min-w-0">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 pointer-events-none" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setSearchQuery('');
+                    setSearchOpen(false);
+                  }
+                }}
+                placeholder="Buscar por producto, detalle o fecha..."
+                className="w-full h-9 rounded-xl border border-slate-200 bg-white pl-9 pr-8 text-xs sm:text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#D20201]/20 focus:border-[#D20201] transition"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    searchInputRef.current?.focus();
+                  }}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 h-6 w-6 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 flex items-center justify-center cursor-pointer"
+                  aria-label="Limpiar búsqueda"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setSearchOpen(false);
+              }}
+              className="h-9 px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-semibold shrink-0 cursor-pointer transition"
+              aria-label="Cerrar buscador"
+            >
+              Cerrar
+            </button>
           </div>
+        )}
 
-          <button
-            type="button"
-            onClick={() => setShowFiltersModal(true)}
-            className={`h-9 px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 shrink-0 transition cursor-pointer ${
-              hasSecondaryFilters
-                ? 'border-blue-300 bg-blue-50 text-blue-700'
-                : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
-            }`}
-          >
-            <Filter className="h-3.5 w-3.5" />
-            <span>Filtros</span>
-            {hasSecondaryFilters && (
-              <span className="h-1.5 w-1.5 rounded-full bg-blue-600 inline-block" />
-            )}
-          </button>
-        </div>
-
-        {/* Fila 3: Conteo y resumen de filtros activos */}
+        {/* Conteo y resumen de filtros activos */}
         <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 min-h-[20px]">
           <div className="flex items-center gap-2 min-w-0 flex-wrap">
             <span className="font-semibold text-slate-600 tabular-nums">
@@ -1925,7 +1969,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 : `${filteredRecords.length} de ${records.length} registros`}
             </span>
             {refreshing && records.length > 0 && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-600">
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#D20201]">
                 <Loader2 className="h-3 w-3 animate-spin" />
                 <span>Actualizando...</span>
               </span>
@@ -1940,8 +1984,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           {hasAnyFilter && (
             <button
               type="button"
-              onClick={clearAllFilters}
-              className="text-blue-600 hover:text-blue-700 font-semibold shrink-0 cursor-pointer"
+              onClick={() => {
+                clearAllFilters();
+                setSearchOpen(false);
+              }}
+              className="text-[#D20201] hover:text-[#B80201] font-semibold shrink-0 cursor-pointer"
             >
               Limpiar
             </button>
@@ -1951,6 +1998,79 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
       {/* CONTENIDO DESPLAZABLE */}
       <div className="px-3 sm:px-5 pt-3 space-y-3">
+        {/* FILTROS PRIORITARIOS DIRECTAMENTE VISIBLES (FECHA/PERÍODO + DETALLE) */}
+        <div
+          data-registros-inline-filters="true"
+          className="bg-white rounded-2xl border border-slate-200/90 p-2.5 sm:p-3 shadow-2xs"
+        >
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap lg:flex-nowrap items-end gap-2">
+            <div className={periodo === 'todo' ? 'col-span-2 sm:w-40 lg:w-44 shrink-0' : 'col-span-2 sm:w-36 shrink-0'}>
+              <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                Período
+              </label>
+              <CustomSelect
+                value={periodo}
+                onChange={(val) => setPeriodo(val as 'todo' | 'mes' | 'anio')}
+                options={periodoSelectOptions}
+                size="sm"
+                ariaLabel="Período"
+                sheetTitle="Seleccionar período"
+              />
+            </div>
+
+            {periodo === 'mes' && (
+              <div className="col-span-1 sm:w-36 shrink-0">
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  Mes
+                </label>
+                <CustomSelect
+                  value={String(selectedMonth)}
+                  onChange={(val) => setSelectedMonth(Number(val))}
+                  options={monthSelectOptions}
+                  size="sm"
+                  ariaLabel="Mes"
+                  sheetTitle="Seleccionar mes"
+                />
+              </div>
+            )}
+
+            {periodo !== 'todo' && (
+              <div className={periodo === 'mes' ? 'col-span-1 sm:w-28 shrink-0' : 'col-span-2 sm:w-28 shrink-0'}>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  Año
+                </label>
+                <CustomSelect
+                  value={String(selectedYear)}
+                  onChange={(val) => setSelectedYear(Number(val))}
+                  options={yearSelectOptions}
+                  size="sm"
+                  ariaLabel="Año"
+                  sheetTitle="Seleccionar año"
+                />
+              </div>
+            )}
+
+            <div className="col-span-2 sm:flex-1 min-w-0">
+              <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                Detalle / Categoría
+              </label>
+              <CustomSelect
+                value={selectedOrigen === 'Bonificaciones' ? 'todos' : selectedDetalle}
+                onChange={setSelectedDetalle}
+                options={
+                  selectedOrigen === 'Bonificaciones'
+                    ? [{ value: 'todos', label: 'Sin categorías (Bonificaciones)' }]
+                    : detalleSelectOptions
+                }
+                disabled={selectedOrigen === 'Bonificaciones'}
+                size="sm"
+                ariaLabel="Detalle o categoría"
+                sheetTitle="Seleccionar detalle"
+              />
+            </div>
+          </div>
+        </div>
+
         {/* 6 BOTONES DE MÓDULO (2 cols x 3 filas en móvil sin scroll horizontal, 1 fila en desktop) */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
           {moduleTabs.map((tab) => {
@@ -1966,14 +2086,18 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 }}
                 className={`min-h-[42px] px-2.5 py-2 rounded-xl border text-left flex items-center gap-2 transition cursor-pointer touch-manipulation ${
                   isSelected
-                    ? 'bg-white border-blue-500 text-blue-700 ring-1 ring-blue-500/20 shadow-2xs font-semibold'
+                    ? 'bg-[#FFF2F2]/85 border-[#D20201] text-[#D20201] ring-1 ring-[#D20201]/20 shadow-2xs font-semibold'
                     : 'bg-white/90 border-slate-200/90 text-slate-700 hover:bg-white font-medium'
                 }`}
               >
                 <span
-                  className={`h-6 w-6 rounded-lg flex items-center justify-center shrink-0 ${tab.iconContainerClass}`}
+                  className={`h-6 w-6 rounded-lg flex items-center justify-center shrink-0 ${
+                    isSelected ? 'liquid-glass-icon-active' : tab.iconContainerClass
+                  }`}
                 >
-                  <Icon className="h-3.5 w-3.5" />
+                  <Icon
+                    className={`h-3.5 w-3.5 ${isSelected ? 'text-[#D20201]' : tab.iconColorClass}`}
+                  />
                 </span>
                 <span className="text-[11px] sm:text-xs leading-tight truncate">{tab.label}</span>
               </button>
@@ -2002,36 +2126,21 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             ref={listContainerRef}
             className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-x-clip"
           >
-            {/* VISTA MÓVIL: Filas compactas de 3 líneas */}
-            {!isDesktop ? (
-              <div className="divide-y divide-slate-100">
+            {/* VISTA MÓVIL / TABLET ANGOSTO: Tarjetas compactas con jerarquía unificada en negro puro #000000 */}
+            {!isWideTable ? (
+              <div className="divide-y divide-slate-200/80" data-registros-mobile-list="true">
                 {topSpacerPx > 0 && <div style={{ height: `${topSpacerPx}px` }} aria-hidden="true" />}
 
                 {visibleRecords.map((item) => {
                   const meta = getModuleMetaByOrigen(item.origen);
                   const ModIcon = meta.icon;
-                  const isBonif = item.origen === 'Bonificaciones';
-                  const subParts: string[] = [];
-                  if (item.detalle && !isBonif) subParts.push(item.detalle);
-                  if (item.cantidad !== undefined && item.cantidad > 0) {
-                    subParts.push(`Cant: ${item.cantidad}`);
-                  }
-                  if (item.precio !== undefined && item.precio > 0) {
-                    subParts.push(`P.U: ${formatBs(item.precio)}`);
-                  }
-                  if (item.precioCompra !== undefined && item.precioCompra > 0) {
-                    subParts.push(
-                      `Compra: ${formatBs(item.precioCompra)}${
-                        item.precioVenta ? ` · Venta: ${formatBs(item.precioVenta)}` : ''
-                      }`
-                    );
-                  }
+                  const display = formatRegistroDisplay(item);
 
                   return (
-                    <div key={item.id} className="px-3 py-2.5 space-y-1">
+                    <div key={item.id} className="px-3 py-2.5 space-y-1 text-[#000000]">
                       {/* Línea 1: Fecha + Módulo */}
                       <div className="flex items-center justify-between gap-2 text-[11px]">
-                        <span className="font-medium text-slate-500 tabular-nums shrink-0">
+                        <span className="font-medium text-[#000000] tabular-nums shrink-0">
                           {formatDateES(item.fecha)}
                         </span>
                         <span
@@ -2042,25 +2151,31 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                         </span>
                       </div>
 
-                      {/* Línea 2: Concepto + Importe */}
+                      {/* Línea 2: Detalle destacado + Concepto/Producto + Importe */}
                       <div className="flex items-baseline justify-between gap-2.5">
-                        <span className="text-xs font-semibold text-slate-900 truncate min-w-0">
-                          {item.producto || item.detalle || 'Sin descripción'}
-                        </span>
-                        <span
-                          className={`text-xs font-bold tabular-nums whitespace-nowrap shrink-0 ${
-                            isBonif ? 'text-[#28734D]' : 'text-slate-900'
-                          }`}
-                        >
-                          {isBonif ? `+${formatBs(item.monto)}` : formatBs(item.monto)}
+                        <div className="min-w-0 text-xs text-[#000000] leading-snug break-words">
+                          <span className="font-bold text-[#000000]">{display.primaryText}</span>
+                          {display.secondaryText && (
+                            <span className="font-normal text-[#000000]">
+                              {' — '}
+                              {display.secondaryText}
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-xs font-bold text-[#000000] tabular-nums whitespace-nowrap shrink-0">
+                          {display.formattedAmount}
                         </span>
                       </div>
 
-                      {/* Línea 3: Subdetalle + Editar / Eliminar */}
+                      {/* Línea 3: Cantidad y Precio (solo si aplica) + Editar / Eliminar */}
                       <div className="flex items-center justify-between gap-2 pt-0.5">
-                        <span className="text-[11px] text-slate-500 truncate min-w-0">
-                          {subParts.length > 0 ? subParts.join(' · ') : isBonif ? 'Sin categoría' : '—'}
-                        </span>
+                        <div className="min-w-0">
+                          {display.quantityPriceText && (
+                            <span className="text-[11px] font-normal text-[#000000] tabular-nums leading-tight block">
+                              {display.quantityPriceText}
+                            </span>
+                          )}
+                        </div>
 
                         <div className="flex items-center gap-1 shrink-0">
                           <button
@@ -2094,51 +2209,38 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 )}
               </div>
             ) : (
-              /* VISTA DESKTOP: Tabla limpia con encabezado fijo opaco y padding seguro para acciones */
-              <table className="w-full text-left border-separate border-spacing-0 text-xs">
+              /* VISTA DESKTOP: 5 columnas unificadas con texto negro puro #000000 */
+              <table
+                data-registros-desktop-table="true"
+                className="w-full text-left border-separate border-spacing-0 text-xs text-[#000000]"
+              >
                 <thead>
-                  <tr className="bg-slate-100 border-b border-slate-300 text-[11px] font-semibold uppercase tracking-wider text-slate-600">
-                    <th className="sticky top-[134px] md:top-[122px] z-10 bg-slate-100 border-b border-slate-300 shadow-[0_1px_0_#cbd5e1] first:rounded-tl-2xl py-2.5 px-3 whitespace-nowrap">Fecha</th>
-                    <th className="sticky top-[134px] md:top-[122px] z-10 bg-slate-100 border-b border-slate-300 shadow-[0_1px_0_#cbd5e1] py-2.5 px-3 whitespace-nowrap">Módulo</th>
-                    <th className="sticky top-[134px] md:top-[122px] z-10 bg-slate-100 border-b border-slate-300 shadow-[0_1px_0_#cbd5e1] py-2.5 px-3">Concepto</th>
-                    <th className="sticky top-[134px] md:top-[122px] z-10 bg-slate-100 border-b border-slate-300 shadow-[0_1px_0_#cbd5e1] py-2.5 px-3">Detalle</th>
-                    <th className="sticky top-[134px] md:top-[122px] z-10 bg-slate-100 border-b border-slate-300 shadow-[0_1px_0_#cbd5e1] py-2.5 px-3 text-right whitespace-nowrap">Importe</th>
-                    <th className="sticky top-[134px] md:top-[122px] z-10 bg-slate-100 border-b border-slate-300 shadow-[0_1px_0_#cbd5e1] last:rounded-tr-2xl py-2.5 pl-3 pr-4 text-right whitespace-nowrap">Acciones</th>
+                  <tr className="bg-slate-100 border-b border-slate-300 text-[11px] font-bold uppercase tracking-wider text-[#000000]">
+                    <th className={`sticky ${searchOpen ? 'top-[134px] md:top-[128px]' : 'top-[90px] md:top-[84px]'} z-10 bg-slate-100 border-b border-slate-300 shadow-[0_1px_0_#cbd5e1] first:rounded-tl-2xl py-2.5 px-3 text-[#000000] whitespace-nowrap w-px`}>Fecha</th>
+                    <th className={`sticky ${searchOpen ? 'top-[134px] md:top-[128px]' : 'top-[90px] md:top-[84px]'} z-10 bg-slate-100 border-b border-slate-300 shadow-[0_1px_0_#cbd5e1] py-2.5 px-3 text-[#000000] whitespace-nowrap w-px`}>Módulo</th>
+                    <th className={`sticky ${searchOpen ? 'top-[134px] md:top-[128px]' : 'top-[90px] md:top-[84px]'} z-10 bg-slate-100 border-b border-slate-300 shadow-[0_1px_0_#cbd5e1] py-2.5 px-3 text-[#000000]`}>Detalle / Concepto</th>
+                    <th className={`sticky ${searchOpen ? 'top-[134px] md:top-[128px]' : 'top-[90px] md:top-[84px]'} z-10 bg-slate-100 border-b border-slate-300 shadow-[0_1px_0_#cbd5e1] py-2.5 px-3 text-right text-[#000000] whitespace-nowrap w-px`}>Importe</th>
+                    <th className={`sticky ${searchOpen ? 'top-[134px] md:top-[128px]' : 'top-[90px] md:top-[84px]'} z-10 bg-slate-100 border-b border-slate-300 shadow-[0_1px_0_#cbd5e1] last:rounded-tr-2xl py-2.5 pl-3 pr-4 text-right text-[#000000] whitespace-nowrap w-px`}>Acciones</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-200/80">
                   {topSpacerPx > 0 && (
                     <tr aria-hidden="true">
-                      <td colSpan={6} style={{ height: `${topSpacerPx}px`, padding: 0 }} />
+                      <td colSpan={5} style={{ height: `${topSpacerPx}px`, padding: 0 }} />
                     </tr>
                   )}
 
                   {visibleRecords.map((item) => {
                     const meta = getModuleMetaByOrigen(item.origen);
                     const ModIcon = meta.icon;
-                    const isBonif = item.origen === 'Bonificaciones';
-                    const subParts: string[] = [];
-                    if (item.detalle && !isBonif) subParts.push(item.detalle);
-                    if (item.cantidad !== undefined && item.cantidad > 0) {
-                      subParts.push(`Cant: ${item.cantidad}`);
-                    }
-                    if (item.precio !== undefined && item.precio > 0) {
-                      subParts.push(`P.U: ${formatBs(item.precio)}`);
-                    }
-                    if (item.precioCompra !== undefined && item.precioCompra > 0) {
-                      subParts.push(
-                        `Compra: ${formatBs(item.precioCompra)}${
-                          item.precioVenta ? ` · Venta: ${formatBs(item.precioVenta)}` : ''
-                        }`
-                      );
-                    }
+                    const display = formatRegistroDisplay(item);
 
                     return (
                       <tr key={item.id} className="hover:bg-slate-50/85 transition">
-                        <td className="py-2.5 px-3 text-slate-600 tabular-nums whitespace-nowrap">
+                        <td className="py-2.5 px-3 font-normal text-[#000000] tabular-nums whitespace-nowrap align-middle">
                           {formatDateES(item.fecha)}
                         </td>
-                        <td className="py-2.5 px-3 whitespace-nowrap">
+                        <td className="py-2.5 px-3 whitespace-nowrap align-middle">
                           <span
                             className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-[11px] font-semibold ${meta.badgeClass}`}
                           >
@@ -2146,20 +2248,30 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                             <span>{meta.label}</span>
                           </span>
                         </td>
-                        <td className="py-2.5 px-3 font-semibold text-slate-900 max-w-[260px] truncate">
-                          {item.producto || item.detalle || 'Sin descripción'}
+                        <td className="py-2.5 px-3 text-[#000000] align-middle">
+                          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 min-w-0">
+                            <div className="min-w-0 text-xs text-[#000000] leading-snug break-words">
+                              <span className="font-bold text-[#000000]">
+                                {display.primaryText}
+                              </span>
+                              {display.secondaryText && (
+                                <span className="font-normal text-[#000000]">
+                                  {' — '}
+                                  {display.secondaryText}
+                                </span>
+                              )}
+                            </div>
+                            {display.quantityPriceText && (
+                              <span className="text-[11px] font-normal text-[#000000] tabular-nums whitespace-nowrap shrink-0">
+                                {display.quantityPriceText}
+                              </span>
+                            )}
+                          </div>
                         </td>
-                        <td className="py-2.5 px-3 text-slate-500 max-w-[240px] truncate">
-                          {subParts.length > 0 ? subParts.join(' · ') : isBonif ? 'Sin categoría' : '—'}
+                        <td className="py-2.5 px-3 text-right font-bold text-[#000000] tabular-nums whitespace-nowrap align-middle">
+                          {display.formattedAmount}
                         </td>
-                        <td
-                          className={`py-2.5 px-3 text-right font-bold tabular-nums whitespace-nowrap ${
-                            isBonif ? 'text-[#28734D]' : 'text-slate-900'
-                          }`}
-                        >
-                          {isBonif ? `+${formatBs(item.monto)}` : formatBs(item.monto)}
-                        </td>
-                        <td className="py-2.5 pl-3 pr-4 text-right whitespace-nowrap">
+                        <td className="py-2.5 pl-3 pr-4 text-right whitespace-nowrap align-middle">
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
@@ -2189,7 +2301,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
                   {bottomSpacerPx > 0 && (
                     <tr aria-hidden="true">
-                      <td colSpan={6} style={{ height: `${bottomSpacerPx}px`, padding: 0 }} />
+                      <td colSpan={5} style={{ height: `${bottomSpacerPx}px`, padding: 0 }} />
                     </tr>
                   )}
                 </tbody>
@@ -2199,136 +2311,23 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         )}
       </div>
 
-      {/* MODAL DE FILTROS */}
-      {showFiltersModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/55 backdrop-blur-xs"
-          onClick={() => setShowFiltersModal(false)}
-        >
-          <div
-            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white p-5 shadow-2xl border border-slate-200 space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
-              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <SlidersHorizontal className="h-4 w-4 text-blue-600" />
-                <span>Filtros</span>
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowFiltersModal(false)}
-                className="h-8 w-8 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center cursor-pointer"
-                aria-label="Cerrar filtros"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="space-y-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5 flex items-center gap-1.5">
-                  <Calendar className="h-3.5 w-3.5 text-slate-400" />
-                  <span>Período</span>
-                </label>
-                <CustomSelect
-                  value={periodo}
-                  onChange={(val) => setPeriodo(val as 'todo' | 'mes' | 'anio')}
-                  options={periodoSelectOptions}
-                  size="md"
-                  ariaLabel="Período"
-                  sheetTitle="Seleccionar período"
-                />
-              </div>
-
-              {periodo !== 'todo' && (
-                <div className={periodo === 'mes' ? 'grid grid-cols-2 gap-2.5' : ''}>
-                  {periodo === 'mes' && (
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                        Mes
-                      </label>
-                      <CustomSelect
-                        value={String(selectedMonth)}
-                        onChange={(val) => setSelectedMonth(Number(val))}
-                        options={monthSelectOptions}
-                        size="md"
-                        ariaLabel="Mes"
-                        sheetTitle="Seleccionar mes"
-                      />
-                    </div>
-                  )}
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                      Año
-                    </label>
-                    <CustomSelect
-                      value={String(selectedYear)}
-                      onChange={(val) => setSelectedYear(Number(val))}
-                      options={yearSelectOptions}
-                      size="md"
-                      ariaLabel="Año"
-                      sheetTitle="Seleccionar año"
-                    />
-                  </div>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Detalle / Categoría
-                </label>
-                <CustomSelect
-                  value={selectedOrigen === 'Bonificaciones' ? 'todos' : selectedDetalle}
-                  onChange={setSelectedDetalle}
-                  options={
-                    selectedOrigen === 'Bonificaciones'
-                      ? [{ value: 'todos', label: 'Sin categorías (Bonificaciones)' }]
-                      : detalleSelectOptions
-                  }
-                  disabled={selectedOrigen === 'Bonificaciones'}
-                  size="md"
-                  ariaLabel="Detalle o categoría"
-                  sheetTitle="Seleccionar detalle"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5 pt-2 pb-safe">
-              <button
-                type="button"
-                onClick={() => {
-                  setPeriodo('todo');
-                  setSelectedDetalle('todos');
-                }}
-                className="h-11 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition cursor-pointer"
-              >
-                Restablecer
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowFiltersModal(false)}
-                className="h-11 rounded-xl bg-[#D20201] hover:bg-[#B80201] active:bg-[#9E0101] text-white text-sm font-semibold transition cursor-pointer"
-              >
-                Aplicar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* MODAL DE EDICIÓN */}
       {editingItem && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
           <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div
-                  className={`h-8 w-8 rounded-lg flex items-center justify-center shrink-0 ${
-                    getModuleMetaByHoja(editingItem.hoja).iconContainerClass
-                  }`}
-                >
-                  <Edit3 className="h-4 w-4" />
-                </div>
+                {(() => {
+                  const editMeta = getModuleMetaByHoja(editingItem.hoja);
+                  const EditModIcon = editMeta.icon;
+                  return (
+                    <div
+                      className={`h-8 w-8 rounded-lg flex items-center justify-center shrink-0 ${editMeta.iconContainerClass}`}
+                    >
+                      <EditModIcon className={`h-4 w-4 ${editMeta.iconColorClass}`} />
+                    </div>
+                  );
+                })()}
                 <div className="min-w-0">
                   <h3 className="text-sm font-bold text-slate-900 truncate">
                     Editar registro
@@ -2468,7 +2467,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               )}
 
               {editingItem.hoja === 'Vencidos' && (
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2.5" data-vencidos-edit-fields="true">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
                       Cantidad
@@ -2486,12 +2485,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                         )
                       }
                       required
-                      className="w-full h-10 rounded-xl border border-slate-200 bg-slate-50/90 px-2.5 text-sm font-medium text-slate-900 tabular-nums focus:bg-white focus:border-blue-600 focus:outline-none"
+                      className="w-full h-10 rounded-xl border border-slate-200 bg-slate-50/90 px-3 text-sm font-medium text-slate-900 tabular-nums focus:bg-white focus:border-blue-600 focus:outline-none"
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      P. Compra
+                      Precio de compra
                     </label>
                     <input
                       type="text"
@@ -2509,29 +2508,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                         )
                       }
                       required
-                      className="w-full h-10 rounded-xl border border-slate-200 bg-slate-50/90 px-2.5 text-sm font-medium text-slate-900 tabular-nums focus:bg-white focus:border-blue-600 focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      P. Venta
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      value={editForm.precioVenta}
-                      onChange={(e) =>
-                        setEditForm({
-                          ...editForm,
-                          precioVenta: sanitizeEditTypingNumeric(e.target.value),
-                        })
-                      }
-                      onPaste={(e) =>
-                        handleEditNumericPaste(e, (val) =>
-                          setEditForm((prev) => ({ ...prev, precioVenta: val }))
-                        )
-                      }
-                      className="w-full h-10 rounded-xl border border-slate-200 bg-slate-50/90 px-2.5 text-sm font-medium text-slate-900 tabular-nums focus:bg-white focus:border-blue-600 focus:outline-none"
+                      className="w-full h-10 rounded-xl border border-slate-200 bg-slate-50/90 px-3 text-sm font-semibold text-slate-900 tabular-nums focus:bg-white focus:border-blue-600 focus:outline-none"
                     />
                   </div>
                 </div>
@@ -2850,8 +2827,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               {selectedOrigen === 'Bonificaciones' ? (
                 <div className="rounded-2xl bg-[#EAF5EE] border border-[#CFE8D7] p-5 flex items-center justify-between gap-4 text-[#1B5E39]">
                   <div className="flex items-center gap-3">
-                    <div className="h-10 w-10 rounded-xl bg-white/85 border border-[#A8D5BB] flex items-center justify-center shrink-0">
-                      <Gift className="h-5 w-5" />
+                    <div className="h-10 w-10 rounded-xl liquid-glass-icon flex items-center justify-center shrink-0">
+                      <Gift className="h-5 w-5 text-[#9333EA]" />
                     </div>
                     <div>
                       <span className="text-xs font-bold uppercase tracking-wider block">
@@ -2883,30 +2860,30 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   {reportData.rows.length > 0 && (
                     <div className="rounded-2xl border border-slate-200 overflow-hidden">
                       <div className="overflow-x-auto">
-                        <table className="w-full text-left border-separate border-spacing-0 text-xs">
+                        <table className="w-full text-left border-separate border-spacing-0 text-xs bg-white">
                           <thead>
-                            <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                              <th className="py-2.5 px-3">Categoría</th>
-                              <th className="py-2.5 px-2.5 text-right whitespace-nowrap">
+                            <tr className="bg-white border-b border-slate-300 text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+                              <th className="py-2.5 px-3 border-b border-slate-300">Categoría</th>
+                              <th className="py-2.5 px-2.5 text-right whitespace-nowrap border-b border-slate-300">
                                 Retiro de inventario
                               </th>
-                              <th className="py-2.5 px-2.5 text-right whitespace-nowrap">
+                              <th className="py-2.5 px-2.5 text-right whitespace-nowrap border-b border-slate-300">
                                 Efectivo y Banco
                               </th>
-                              <th className="py-2.5 px-2.5 text-right whitespace-nowrap">
+                              <th className="py-2.5 px-2.5 text-right whitespace-nowrap border-b border-slate-300">
                                 Vencidos
                               </th>
-                              <th className="py-2.5 px-2.5 text-right whitespace-nowrap">
+                              <th className="py-2.5 px-2.5 text-right whitespace-nowrap border-b border-slate-300">
                                 Compra y Construcción
                               </th>
-                              <th className="py-2.5 px-3 text-right whitespace-nowrap text-slate-800">
+                              <th className="py-2.5 px-3 text-right whitespace-nowrap text-slate-800 border-b border-slate-300">
                                 Total
                               </th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-slate-100">
+                          <tbody className="divide-y divide-slate-100 bg-white">
                             {reportData.rows.map((row) => (
-                              <tr key={row.categoria} className="hover:bg-slate-50/80 transition">
+                              <tr key={row.categoria} className="hover:bg-slate-50/50 transition">
                                 <td className="py-2 px-3 font-semibold text-slate-800">
                                   {row.categoria}
                                 </td>
@@ -2924,7 +2901,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                                     ? formatBs(row.compraConstruccion)
                                     : '—'}
                                 </td>
-                                <td className="py-2 px-3 text-right tabular-nums font-bold whitespace-nowrap text-slate-900 bg-slate-50/60">
+                                <td className="py-2 px-3 text-right tabular-nums font-bold whitespace-nowrap text-slate-900">
                                   {formatBs(row.total)}
                                 </td>
                               </tr>
@@ -2960,8 +2937,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   {/* Bonificaciones separado */}
                   <div className="rounded-2xl bg-[#EAF5EE] border border-[#CFE8D7] px-4 py-3 flex items-center justify-between gap-3 text-[#1B5E39]">
                     <div className="flex items-center gap-2.5">
-                      <div className="h-8 w-8 rounded-lg bg-white/85 border border-[#A8D5BB] flex items-center justify-center shrink-0">
-                        <Gift className="h-4 w-4" />
+                      <div className="h-8 w-8 rounded-lg liquid-glass-icon flex items-center justify-center shrink-0">
+                        <Gift className="h-4 w-4 text-[#9333EA]" />
                       </div>
                       <div>
                         <span className="text-xs font-bold block">Bonificaciones (Separado)</span>
@@ -2979,12 +2956,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 </>
               ) : (
                 <div className="rounded-2xl border border-slate-200 overflow-hidden">
-                  <table className="w-full text-left border-separate border-spacing-0 text-xs">
+                  <table className="w-full text-left border-separate border-spacing-0 text-xs bg-white">
                     <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                        <th className="py-2.5 px-3">Categoría</th>
-                        <th className="py-2.5 px-2.5 text-right whitespace-nowrap">Reg.</th>
-                        <th className="py-2.5 px-3 text-right whitespace-nowrap text-slate-800">
+                      <tr className="bg-white border-b border-slate-300 text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+                        <th className="py-2.5 px-3 border-b border-slate-300">Categoría</th>
+                        <th className="py-2.5 px-2.5 text-right whitespace-nowrap border-b border-slate-300">Reg.</th>
+                        <th className="py-2.5 px-3 text-right whitespace-nowrap text-slate-800 border-b border-slate-300">
                           Importe
                         </th>
                       </tr>

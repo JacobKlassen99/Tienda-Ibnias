@@ -527,16 +527,16 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
             </div>
           </div>
 
-          {/* Datos principales: Trabajador y Método de pago */}
+          {/* Datos principales: Trabajador y Método de pago apilados verticalmente a la izquierda */}
           {r.metaLines.length > 0 && (
             <div
               data-salary-receipt-meta="true"
-              className="mt-2.5 pb-2 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-[11.5px] text-[#000000]"
+              className="mt-2.5 pb-2 border-b border-slate-200 flex flex-col items-start space-y-1 text-[11.5px] text-[#000000]"
             >
               {r.metaLines.map((item, idx) => (
                 <div key={`${item.label}-${idx}`} className="flex items-baseline gap-1.5 min-w-0">
-                  <span className="text-[#000000] shrink-0">{item.label}:</span>
-                  <span className="font-semibold text-[#000000] min-w-0">{item.value}</span>
+                  <span className="font-bold text-[#000000] shrink-0">{item.label}:</span>
+                  <span className="font-medium text-[#000000] min-w-0">{item.value}</span>
                 </div>
               ))}
             </div>
@@ -595,7 +595,7 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
           {/* TOTAL PAGADO en negrita con fondo destacado */}
           <div
             data-salary-receipt-total="true"
-            className="mt-3 px-2.5 py-1.5 bg-slate-100 border-y border-slate-300 flex items-baseline justify-between gap-4"
+            className="mt-3 px-2.5 py-1.5 bg-white border-y-2 border-slate-800 flex items-baseline justify-between gap-4"
           >
             <span className="text-xs font-extrabold tracking-wide uppercase text-[#000000]">
               {r.totalLabel}
@@ -693,7 +693,7 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
           )}
 
           {/* TOTAL PAGADO destacado */}
-          <div className="mt-1 px-2.5 py-1.5 bg-slate-100 border-y border-slate-300 flex items-baseline justify-between gap-4">
+          <div className="mt-1 px-2.5 py-1.5 bg-white border-y-2 border-slate-800 flex items-baseline justify-between gap-4">
             <span className="text-xs font-extrabold tracking-wide uppercase text-[#000000]">
               {r.totalLabel}
             </span>
@@ -974,8 +974,8 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
         <div
           className={`mt-3.5 px-3.5 py-2.5 rounded-lg border flex items-center justify-between gap-4 break-inside-avoid ${
             doc.footerBox.tone === 'emerald'
-              ? 'border-[#A8D5BB] bg-[#EAF5EE]/70 text-[#1B5E39]'
-              : 'border-slate-300 bg-slate-50 text-[#000000]'
+              ? 'border-[#A8D5BB] bg-white text-[#1B5E39]'
+              : 'border-slate-300 bg-white text-[#000000]'
           }`}
         >
           <div className="min-w-0">

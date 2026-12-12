@@ -3,6 +3,7 @@ import {
   Deuda,
   DeudaMoneda,
   HistorialPostCierreItem,
+  PagoDeuda,
   Trabajador,
 } from '../types';
 import {
@@ -11,16 +12,20 @@ import {
   MONTH_NAMES_ES,
 } from './adminFormat';
 import { parsePeriodId } from './cierreMensual';
+import { cleanTechnicalNormalDetail } from './cuentasPorPagarHelpers';
 
 export type AuditOperationCategory =
   | 'importacion'
   | 'creacion'
   | 'modificacion'
-  | 'eliminacion';
+  | 'eliminacion'
+  | 'cierre'
+  | 'reapertura';
 
 export interface AuditLookupContext {
   acreedores?: Acreedor[];
   deudas?: Deuda[];
+  pagosDeudas?: PagoDeuda[];
   trabajadores?: Trabajador[];
 }
 
@@ -203,7 +208,26 @@ export function isCxpAuditModule(raw?: string): boolean {
   return formatAuditModuleLabel(raw) === 'Cuentas por pagar';
 }
 
-export function classifyAuditOperation(raw?: string): {
+function extractEstadoHint(raw?: string): 'CERRADO' | 'ABIERTO' | null {
+  if (!raw) return null;
+  const parsed = parseRawAuditValue(raw);
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    const rec = parsed as Record<string, unknown>;
+    const st = toSafeString(rec.Estado ?? rec.estado ?? rec.NuevoEstado ?? rec.estadoNuevo).toUpperCase();
+    if (st === 'CERRADO' || st.includes('CERRAD')) return 'CERRADO';
+    if (st === 'ABIERTO' || st.includes('ABIERT') || st.includes('REABIERT')) return 'ABIERTO';
+  } else if (typeof parsed === 'string') {
+    const up = parsed.toUpperCase();
+    if (up === 'CERRADO' || up.includes('MES CERRADO') || up.includes('CERRAR')) return 'CERRADO';
+    if (up === 'ABIERTO' || up.includes('MES ABIERTO') || up.includes('REABRIR')) return 'ABIERTO';
+  }
+  return null;
+}
+
+export function classifyAuditOperation(
+  raw?: string,
+  context?: { modulo?: string; anterior?: string; nuevo?: string }
+): {
   category: AuditOperationCategory;
   label: string;
 } {
@@ -212,6 +236,46 @@ export function classifyAuditOperation(raw?: string): {
     .toUpperCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
+
+  const isCierreModule = Boolean(
+    context?.modulo && formatAuditModuleLabel(context.modulo) === 'Cierre mensual'
+  );
+
+  // Operaciones normales de cierre o reapertura mensual (no son ajustes posteriores al cierre)
+  if (
+    upper.includes('REABRIR') ||
+    upper.includes('REAPERTUR') ||
+    upper.includes('ABRIR_MES') ||
+    upper.includes('MES_ABIERTO') ||
+    upper.includes('REOPEN')
+  ) {
+    return { category: 'reapertura', label: 'Reapertura de mes' };
+  }
+  if (
+    upper.includes('CERRAR_MES') ||
+    upper.includes('CERRAR') ||
+    upper.includes('MES_CERRADO') ||
+    upper.includes('CLOSE_MONTH')
+  ) {
+    return { category: 'cierre', label: 'Cierre de mes' };
+  }
+  if (isCierreModule) {
+    const nuevoEstado = extractEstadoHint(context?.nuevo);
+    if (nuevoEstado === 'ABIERTO') {
+      return { category: 'reapertura', label: 'Reapertura de mes' };
+    }
+    if (nuevoEstado === 'CERRADO') {
+      return { category: 'cierre', label: 'Cierre de mes' };
+    }
+    const anteriorEstado = extractEstadoHint(context?.anterior);
+    if (anteriorEstado === 'CERRADO') {
+      return { category: 'reapertura', label: 'Reapertura de mes' };
+    }
+    return { category: 'cierre', label: 'Cierre de mes' };
+  }
+  if (upper.includes('CIERRE_MES') || upper.includes('CIERRE_MENSUAL')) {
+    return { category: 'cierre', label: 'Cierre de mes' };
+  }
 
   if (upper.includes('IMPORT')) {
     return { category: 'importacion', label: 'Importación histórica' };
@@ -281,6 +345,40 @@ export function classifyAuditOperation(raw?: string): {
   return { category: 'modificacion', label: 'Modificación' };
 }
 
+/**
+ * Determina si un registro corresponde a una operación normal de cierre o reapertura de mes
+ * (debe conservarse en el historial completo "Todos", pero no figurar como ajuste pendiente).
+ */
+export function isClosureLifecycleAuditItem(
+  item: Pick<HistorialPostCierreItem, 'Modulo' | 'Operacion' | 'Anterior' | 'Nuevo'>
+): boolean {
+  const { category } = classifyAuditOperation(item.Operacion, {
+    modulo: item.Modulo,
+    anterior: item.Anterior,
+    nuevo: item.Nuevo,
+  });
+  return category === 'cierre' || category === 'reapertura';
+}
+
+/**
+ * Determina si un registro es un ajuste posterior al cierre pendiente de contabilizar.
+ */
+export function isPendingAuditAdjustment(item: HistorialPostCierreItem): boolean {
+  return !item.Contabilizado && !isClosureLifecycleAuditItem(item);
+}
+
+/**
+ * Cuenta los ajustes posteriores al cierre pendientes de contabilizar
+ * (excluyendo cierres y reaperturas normales de mes).
+ */
+export function countPendingAuditAdjustments(items: HistorialPostCierreItem[]): number {
+  let count = 0;
+  for (const item of items) {
+    if (isPendingAuditAdjustment(item)) count += 1;
+  }
+  return count;
+}
+
 function parseRawAuditValue(raw?: string): unknown {
   if (!raw || !raw.trim()) return null;
   const trimmed = raw.trim();
@@ -318,11 +416,17 @@ function buildLookupMaps(ctx?: AuditLookupContext) {
   for (const d of ctx?.deudas || []) {
     if (d.ID) deudaById.set(String(d.ID).trim(), d);
   }
+  const pagoById = new Map<string, PagoDeuda>();
+  const pagosList: PagoDeuda[] = [];
+  for (const p of ctx?.pagosDeudas || []) {
+    if (p.ID) pagoById.set(String(p.ID).trim(), p);
+    pagosList.push(p);
+  }
   const trabajadorById = new Map<string, string>();
   for (const t of ctx?.trabajadores || []) {
     if (t.ID) trabajadorById.set(String(t.ID).trim(), t.Nombre);
   }
-  return { acreedorById, deudaById, trabajadorById };
+  return { acreedorById, deudaById, pagoById, pagosList, trabajadorById };
 }
 
 function resolveAcreedorName(
@@ -388,12 +492,24 @@ interface RawExtractedMovement {
   tipo: 'PRESTAMO' | 'DEVOLUCION';
 }
 
+interface ParentExtractMeta {
+  acreedorId?: string;
+  acreedorNombre?: string;
+  moneda?: DeudaMoneda;
+  grupoPagoId?: string;
+  operacionRefId?: string;
+  fechaIso?: string;
+  detalle?: string;
+  metodoPago?: string;
+  numeroRecibo?: string;
+}
+
 function extractMovementFromObject(
   obj: Record<string, unknown>,
   lookups: ReturnType<typeof buildLookupMaps>,
   hintKind: 'auto' | 'prestamo' | 'devolucion',
   fallbackIndex: number,
-  parentMeta?: { acreedorId?: string; acreedorNombre?: string; moneda?: DeudaMoneda }
+  parentMeta?: ParentExtractMeta
 ): RawExtractedMovement | null {
   const moneda =
     obj.Moneda !== undefined || obj.moneda !== undefined
@@ -407,18 +523,19 @@ function extractMovementFromObject(
       ? resolvedAcreedor.nombre
       : parentMeta?.acreedorNombre || '—';
 
-  const fechaIso = extractIsoDateFromUnknown(
-    obj.FechaReal ??
-      obj.FechaInicial ??
-      obj.Fecha ??
-      obj.fechaReal ??
-      obj.fechaInicial ??
-      obj.fecha ??
-      obj.FechaMovimiento ??
-      obj.fechaMovimiento
-  );
+  const fechaIso =
+    extractIsoDateFromUnknown(
+      obj.FechaReal ??
+        obj.FechaInicial ??
+        obj.Fecha ??
+        obj.fechaReal ??
+        obj.fechaInicial ??
+        obj.fecha ??
+        obj.FechaMovimiento ??
+        obj.fechaMovimiento
+    ) || parentMeta?.fechaIso || '';
 
-  const detalle =
+  const rawDetalle =
     toSafeString(
       obj.Detalle ??
         obj.detalle ??
@@ -426,28 +543,45 @@ function extractMovementFromObject(
         obj.concepto ??
         obj.Descripcion ??
         obj.descripcion
-    ) || '—';
+    ) || parentMeta?.detalle || '';
+  const cleanedDetalle = cleanTechnicalNormalDetail(rawDetalle) || rawDetalle || '—';
 
-  const metodoPago = toSafeString(
-    obj.MetodoPago ?? obj.MetodoRecepcion ?? obj.metodoPago ?? obj.metodo
-  );
-  const numeroRecibo = toSafeString(
-    obj.NumeroRecibo ?? obj.numeroRecibo ?? obj.Recibo ?? obj.recibo
-  );
-  const grupoPagoId = toSafeString(
-    obj.GrupoPagoID ?? obj.grupoPagoId ?? obj.GrupoID ?? obj.grupoId
-  );
-  const operacionRefId = toSafeString(
-    obj.PagoOriginalID ??
-      obj.pagoOriginalId ??
-      obj.OperacionID ??
-      obj.operacionId ??
-      obj.LotePagoID ??
-      obj.lotePagoId
-  );
+  const metodoPago =
+    toSafeString(obj.MetodoPago ?? obj.MetodoRecepcion ?? obj.metodoPago ?? obj.metodo) ||
+    parentMeta?.metodoPago ||
+    '';
+  const numeroRecibo =
+    toSafeString(obj.NumeroRecibo ?? obj.numeroRecibo ?? obj.Recibo ?? obj.recibo) ||
+    parentMeta?.numeroRecibo ||
+    '';
+  const grupoPagoId =
+    toSafeString(
+      obj.GrupoPagoID ??
+        obj.grupoPagoId ??
+        obj.GrupoPago ??
+        obj.grupoPago ??
+        obj.grupo_pago_id ??
+        obj.GrupoID ??
+        obj.grupoId
+    ) ||
+    parentMeta?.grupoPagoId ||
+    '';
+  const operacionRefId =
+    toSafeString(
+      obj.PagoOriginalID ??
+        obj.pagoOriginalId ??
+        obj.OperacionID ??
+        obj.operacionId ??
+        obj.LotePagoID ??
+        obj.lotePagoId
+    ) ||
+    parentMeta?.operacionRefId ||
+    '';
   const creadoEn = toSafeString(obj.CreadoEn ?? obj.creadoEn);
   const deudaId = toSafeString(obj.DeudaID ?? obj.deudaId);
-  const id = toSafeString(obj.ID ?? obj.id ?? obj.PagoID ?? obj.DeudaID) || `row-${fallbackIndex}`;
+  const id =
+    toSafeString(obj.ID ?? obj.id ?? obj.PagoID ?? obj.pagoId ?? obj.DeudaID) ||
+    `row-${fallbackIndex}`;
 
   // Determinar si es préstamo o devolución
   const explicitPrestamo = toSafeNumber(
@@ -515,7 +649,7 @@ function extractMovementFromObject(
     fechaIso,
     acreedorId,
     acreedorNombre,
-    detalle,
+    detalle: cleanedDetalle,
     moneda,
     prestamo,
     devolucion,
@@ -530,14 +664,118 @@ function extractMovementFromObject(
 }
 
 /**
+ * Enriquece movimientos de devolución con su GrupoPagoID real consultando pagos_deudas
+ * cuando la auditoría almacenó las filas divididas sin copiar GrupoPagoID.
+ * Cada PagoDeuda real se consume a lo sumo una vez para nunca fusionar pagos distintos.
+ */
+function enrichPaymentSplitsFromContext(
+  rawList: RawExtractedMovement[],
+  lookups: ReturnType<typeof buildLookupMaps>
+): RawExtractedMovement[] {
+  if (lookups.pagosList.length === 0) return rawList;
+
+  const usedPagoIds = new Set<string>();
+
+  const applyPagoMetadata = (m: RawExtractedMovement, p: PagoDeuda): RawExtractedMovement => {
+    const linkedDeuda = p.DeudaID ? lookups.deudaById.get(p.DeudaID) : undefined;
+    const resolvedAcreedorId = m.acreedorId || p.AcreedorID || linkedDeuda?.AcreedorID || '';
+    const resolvedAcreedorNombre =
+      m.acreedorNombre !== '—'
+        ? m.acreedorNombre
+        : (resolvedAcreedorId && lookups.acreedorById.get(resolvedAcreedorId)) || m.acreedorNombre;
+    const cleanPDetalle = cleanTechnicalNormalDetail(p.Detalle);
+    return {
+      ...m,
+      acreedorId: resolvedAcreedorId,
+      acreedorNombre: resolvedAcreedorNombre,
+      grupoPagoId: m.grupoPagoId || toSafeString(p.GrupoPagoID),
+      numeroRecibo: m.numeroRecibo || toSafeString(p.NumeroRecibo),
+      metodoPago: m.metodoPago || toSafeString(p.MetodoPago),
+      deudaId: m.deudaId || toSafeString(p.DeudaID),
+      detalle: m.detalle !== '—' ? m.detalle : cleanPDetalle || '—',
+    };
+  };
+
+  // Paso 1: coincidencia directa por ID de pago
+  const afterIdPass = rawList.map((m) => {
+    if (m.tipo !== 'DEVOLUCION') return m;
+    const direct = lookups.pagoById.get(m.id);
+    if (direct) {
+      usedPagoIds.add(direct.ID);
+      return applyPagoMetadata(m, direct);
+    }
+    return m;
+  });
+
+  // Paso 2: para filas sin GrupoPagoID ni ID directo, buscar coincidencia 1 a 1 exacta en pagos_deudas
+  return afterIdPass.map((m) => {
+    if (m.tipo !== 'DEVOLUCION' || m.grupoPagoId) return m;
+    if (!m.fechaIso || m.devolucion <= 0) return m;
+
+    const candidates = lookups.pagosList.filter((p) => {
+      if (usedPagoIds.has(p.ID)) return false;
+      const pIso = extractIsoDateFromUnknown(p.FechaReal);
+      if (pIso !== m.fechaIso) return false;
+
+      const linkedDeuda = p.DeudaID ? lookups.deudaById.get(p.DeudaID) : undefined;
+      const pMoneda: DeudaMoneda =
+        p.Moneda === 'USD' || linkedDeuda?.Moneda === 'USD' ? 'USD' : 'BS';
+      if (pMoneda !== m.moneda) return false;
+
+      const pAcreedorId = p.AcreedorID || linkedDeuda?.AcreedorID || '';
+      const pAcreedorNombre = pAcreedorId ? lookups.acreedorById.get(pAcreedorId) || '' : '';
+      if (m.acreedorId && pAcreedorId && m.acreedorId !== pAcreedorId) return false;
+      if (
+        !m.acreedorId &&
+        m.acreedorNombre !== '—' &&
+        pAcreedorNombre &&
+        m.acreedorNombre.toLowerCase() !== pAcreedorNombre.toLowerCase()
+      ) {
+        return false;
+      }
+
+      if (m.deudaId && p.DeudaID && m.deudaId !== p.DeudaID) return false;
+
+      const amountMatch =
+        Math.abs(m.devolucion - (Number(p.ImportePago) || 0)) <= 0.02 ||
+        (m.moneda === 'BS' && Math.abs(m.devolucion - (Number(p.ImporteBs) || 0)) <= 0.05);
+      return amountMatch;
+    });
+
+    if (candidates.length === 0) return m;
+
+    // Priorizar el candidato con mayor coincidencia verificable (DeudaID, Detalle, MetodoPago, GrupoPagoID)
+    const targetDet = m.detalle.toLowerCase();
+    const targetMet = m.metodoPago.toLowerCase();
+    candidates.sort((a, b) => {
+      const score = (p: PagoDeuda) => {
+        let s = 0;
+        if (m.deudaId && p.DeudaID === m.deudaId) s += 8;
+        const pDet = (cleanTechnicalNormalDetail(p.Detalle) || toSafeString(p.Detalle)).toLowerCase();
+        if (targetDet && targetDet !== '—' && pDet === targetDet) s += 4;
+        if (targetMet && toSafeString(p.MetodoPago).toLowerCase() === targetMet) s += 2;
+        if (toSafeString(p.GrupoPagoID)) s += 1;
+        return s;
+      };
+      return score(b) - score(a);
+    });
+
+    const chosen = candidates[0];
+    usedPagoIds.add(chosen.ID);
+    return applyPagoMetadata(m, chosen);
+  });
+}
+
+/**
  * Agrupa únicamente las divisiones internas verificables de un mismo pago histórico.
- * REGLA ESTRICTA: nunca agrupa operaciones distintas solo por compartir la misma fecha.
+ * REGLA ESTRICTA: nunca agrupa operaciones distintas solo por compartir fecha o detalle.
  */
 function collapseVerifiablePaymentSplits(
   rawList: RawExtractedMovement[]
 ): AuditCxpMovementRow[] {
   const result: AuditCxpMovementRow[] = [];
   const paymentGroupMap = new Map<string, number>();
+  const tsGroupDeudaIds = new Map<string, Set<string>>();
 
   for (const m of rawList) {
     if (m.tipo === 'PRESTAMO') {
@@ -559,12 +797,15 @@ function collapseVerifiablePaymentSplits(
       continue;
     }
 
+    const clientScope = m.acreedorId || m.acreedorNombre.toLowerCase();
+
     // Buscar una relación verificable entre divisiones internas de un mismo pago
     let verifiableKey: string | null = null;
+    let isTsFallback = false;
     if (m.grupoPagoId) {
-      verifiableKey = `grp:${m.grupoPagoId}:${m.moneda}`;
+      verifiableKey = `grp:${clientScope}:${m.grupoPagoId}:${m.moneda}`;
     } else if (m.operacionRefId) {
-      verifiableKey = `op:${m.operacionRefId}:${m.moneda}`;
+      verifiableKey = `op:${clientScope}:${m.operacionRefId}:${m.moneda}`;
     } else if (m.numeroRecibo && m.fechaIso && m.acreedorId) {
       verifiableKey = `rec:${m.acreedorId}:${m.fechaIso}:${m.moneda}:${m.numeroRecibo.toUpperCase()}`;
     } else if (
@@ -574,18 +815,30 @@ function collapseVerifiablePaymentSplits(
       m.deudaId &&
       m.detalle !== '—'
     ) {
-      // Mismo instante exacto de creación (distribución automática interna del backend en varias deudas)
+      // Mismo instante exacto de creación distribuido en distintas deudas
       const secTs = m.creadoEn.slice(0, 19);
       verifiableKey = `ts:${m.acreedorId}:${m.fechaIso}:${m.moneda}:${m.metodoPago}:${m.detalle.toLowerCase()}:${secTs}`;
+      isTsFallback = true;
     }
 
-    if (verifiableKey && paymentGroupMap.has(verifiableKey)) {
+    const canMergeWithExisting =
+      Boolean(verifiableKey && paymentGroupMap.has(verifiableKey)) &&
+      (!isTsFallback || !tsGroupDeudaIds.get(verifiableKey!)?.has(m.deudaId));
+
+    if (verifiableKey && canMergeWithExisting) {
       const existingIdx = paymentGroupMap.get(verifiableKey)!;
       const existing = result[existingIdx];
       existing.devolucion = round2(existing.devolucion + m.devolucion);
       existing.splitCount += 1;
-      if (existing.detalle === '—' && m.detalle !== '—') {
+      const existingClean = cleanTechnicalNormalDetail(existing.detalle);
+      const currentClean = cleanTechnicalNormalDetail(m.detalle);
+      if ((!existingClean || existing.detalle === '—') && currentClean) {
+        existing.detalle = currentClean;
+      } else if (existing.detalle === '—' && m.detalle !== '—') {
         existing.detalle = m.detalle;
+      }
+      if (isTsFallback && m.deudaId) {
+        tsGroupDeudaIds.get(verifiableKey)?.add(m.deudaId);
       }
       continue;
     }
@@ -608,8 +861,11 @@ function collapseVerifiablePaymentSplits(
     };
     const newIndex = result.length;
     result.push(row);
-    if (verifiableKey) {
+    if (verifiableKey && !paymentGroupMap.has(verifiableKey)) {
       paymentGroupMap.set(verifiableKey, newIndex);
+      if (isTsFallback && m.deudaId) {
+        tsGroupDeudaIds.set(verifiableKey, new Set([m.deudaId]));
+      }
     }
   }
 
@@ -619,6 +875,9 @@ function collapseVerifiablePaymentSplits(
     .sort((a, b) => {
       if (a.row.fechaIso !== b.row.fechaIso) {
         return a.row.fechaIso.localeCompare(b.row.fechaIso);
+      }
+      if (a.row.tipo !== b.row.tipo) {
+        return a.row.tipo === 'PRESTAMO' ? -1 : 1;
       }
       return a.idx - b.idx;
     })
@@ -640,20 +899,51 @@ function extractCxpMovementsFromPayload(
   const visitArray = (
     arr: unknown[],
     hintKind: 'auto' | 'prestamo' | 'devolucion',
-    parentMeta?: { acreedorId?: string; acreedorNombre?: string; moneda?: DeudaMoneda }
+    parentMeta?: ParentExtractMeta
   ) => {
     for (const entry of arr) {
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
       const obj = entry as Record<string, unknown>;
       // Si un pago trae divisiones internas embebidas (`distribuciones` / `asignaciones` / `pagos`)
       const nestedSplits = obj.distribuciones ?? obj.asignaciones ?? obj.pagos;
-      if (Array.isArray(nestedSplits) && nestedSplits.length > 0 && !hasNumericValue(obj.ImportePago ?? obj.Monto ?? obj.Importe)) {
-        const subMeta = {
-          acreedorId: toSafeString(obj.AcreedorID ?? obj.acreedorId) || parentMeta?.acreedorId,
-          acreedorNombre: resolveAcreedorName(obj, lookups).nombre !== '—'
-            ? resolveAcreedorName(obj, lookups).nombre
-            : parentMeta?.acreedorNombre,
-          moneda: obj.Moneda ? normalizeMoneda(obj.Moneda) : parentMeta?.moneda,
+      if (
+        Array.isArray(nestedSplits) &&
+        nestedSplits.length > 0 &&
+        !hasNumericValue(obj.ImportePago ?? obj.Monto ?? obj.Importe)
+      ) {
+        const subAcreedor = resolveAcreedorName(obj, lookups);
+        const subMeta: ParentExtractMeta = {
+          acreedorId: subAcreedor.id || parentMeta?.acreedorId,
+          acreedorNombre:
+            subAcreedor.nombre !== '—' ? subAcreedor.nombre : parentMeta?.acreedorNombre,
+          moneda:
+            obj.Moneda !== undefined || obj.moneda !== undefined
+              ? normalizeMoneda(obj.Moneda ?? obj.moneda)
+              : parentMeta?.moneda,
+          grupoPagoId:
+            toSafeString(
+              obj.GrupoPagoID ??
+                obj.grupoPagoId ??
+                obj.GrupoPago ??
+                obj.grupoPago ??
+                obj.GrupoID ??
+                obj.grupoId
+            ) || parentMeta?.grupoPagoId,
+          operacionRefId:
+            toSafeString(
+              obj.PagoOriginalID ?? obj.pagoOriginalId ?? obj.OperacionID ?? obj.operacionId
+            ) || parentMeta?.operacionRefId,
+          fechaIso:
+            extractIsoDateFromUnknown(
+              obj.FechaReal ?? obj.Fecha ?? obj.fechaReal ?? obj.fecha
+            ) || parentMeta?.fechaIso,
+          detalle:
+            toSafeString(obj.Detalle ?? obj.detalle ?? obj.Concepto ?? obj.concepto) ||
+            parentMeta?.detalle,
+          metodoPago:
+            toSafeString(obj.MetodoPago ?? obj.metodoPago) || parentMeta?.metodoPago,
+          numeroRecibo:
+            toSafeString(obj.NumeroRecibo ?? obj.numeroRecibo) || parentMeta?.numeroRecibo,
         };
         visitArray(nestedSplits, 'devolucion', subMeta);
         continue;
@@ -666,38 +956,80 @@ function extractCxpMovementsFromPayload(
 
   if (Array.isArray(payload)) {
     visitArray(payload, 'auto');
-    return collapseVerifiablePaymentSplits(extracted);
+    return collapseVerifiablePaymentSplits(enrichPaymentSplitsFromContext(extracted, lookups));
   }
 
   const obj = payload as Record<string, unknown>;
   const parentAcreedor = resolveAcreedorName(obj, lookups);
-  const parentMeta = {
+  const parentMeta: ParentExtractMeta = {
     acreedorId: parentAcreedor.id || undefined,
     acreedorNombre: parentAcreedor.nombre !== '—' ? parentAcreedor.nombre : undefined,
-    moneda: obj.Moneda !== undefined || obj.moneda !== undefined ? normalizeMoneda(obj.Moneda ?? obj.moneda) : undefined,
+    moneda:
+      obj.Moneda !== undefined || obj.moneda !== undefined
+        ? normalizeMoneda(obj.Moneda ?? obj.moneda)
+        : undefined,
+    grupoPagoId:
+      toSafeString(
+        obj.GrupoPagoID ?? obj.grupoPagoId ?? obj.GrupoPago ?? obj.grupoPago ?? obj.GrupoID
+      ) || undefined,
+    operacionRefId:
+      toSafeString(
+        obj.PagoOriginalID ?? obj.pagoOriginalId ?? obj.OperacionID ?? obj.operacionId
+      ) || undefined,
+    fechaIso:
+      extractIsoDateFromUnknown(obj.FechaReal ?? obj.Fecha ?? obj.fechaReal ?? obj.fecha) ||
+      undefined,
+    detalle:
+      toSafeString(obj.Detalle ?? obj.detalle ?? obj.Concepto ?? obj.concepto) || undefined,
+    metodoPago: toSafeString(obj.MetodoPago ?? obj.metodoPago) || undefined,
+    numeroRecibo: toSafeString(obj.NumeroRecibo ?? obj.numeroRecibo) || undefined,
   };
 
+  let foundTypedCollection = false;
   let foundCollection = false;
   const loanKeys = ['deudas', 'Deudas', 'prestamos', 'Prestamos'];
-  const paymentKeys = ['pagos', 'Pagos', 'pagos_deudas', 'devoluciones', 'Devoluciones', 'distribuciones', 'Distribuciones'];
-  const mixedKeys = ['movimientos', 'Movimientos', 'registros', 'Registros', 'operaciones', 'Operaciones', 'items', 'Items', 'detalle', 'Detalle'];
+  const paymentKeys = [
+    'pagos',
+    'Pagos',
+    'pagos_deudas',
+    'devoluciones',
+    'Devoluciones',
+    'distribuciones',
+    'Distribuciones',
+  ];
+  const mixedKeys = [
+    'movimientos',
+    'Movimientos',
+    'registros',
+    'Registros',
+    'operaciones',
+    'Operaciones',
+    'items',
+    'Items',
+    'detalle',
+    'Detalle',
+  ];
 
   for (const k of loanKeys) {
     if (Array.isArray(obj[k])) {
+      foundTypedCollection = true;
       foundCollection = true;
       visitArray(obj[k] as unknown[], 'prestamo', parentMeta);
     }
   }
   for (const k of paymentKeys) {
     if (Array.isArray(obj[k])) {
+      foundTypedCollection = true;
       foundCollection = true;
       visitArray(obj[k] as unknown[], 'devolucion', parentMeta);
     }
   }
-  for (const k of mixedKeys) {
-    if (Array.isArray(obj[k])) {
-      foundCollection = true;
-      visitArray(obj[k] as unknown[], 'auto', parentMeta);
+  if (!foundTypedCollection || extracted.length === 0) {
+    for (const k of mixedKeys) {
+      if (Array.isArray(obj[k])) {
+        foundCollection = true;
+        visitArray(obj[k] as unknown[], 'auto', parentMeta);
+      }
     }
   }
 
@@ -706,12 +1038,24 @@ function extractCxpMovementsFromPayload(
     const singleLoan = obj.deuda ?? obj.Deuda ?? obj.prestamo ?? obj.Prestamo;
     const singlePayment = obj.pago ?? obj.Pago;
     if (singleLoan && typeof singleLoan === 'object' && !Array.isArray(singleLoan)) {
-      const m = extractMovementFromObject(singleLoan as Record<string, unknown>, lookups, 'prestamo', seq++, parentMeta);
+      const m = extractMovementFromObject(
+        singleLoan as Record<string, unknown>,
+        lookups,
+        'prestamo',
+        seq++,
+        parentMeta
+      );
       if (m) extracted.push(m);
       foundCollection = true;
     }
     if (singlePayment && typeof singlePayment === 'object' && !Array.isArray(singlePayment)) {
-      const m = extractMovementFromObject(singlePayment as Record<string, unknown>, lookups, 'devolucion', seq++, parentMeta);
+      const m = extractMovementFromObject(
+        singlePayment as Record<string, unknown>,
+        lookups,
+        'devolucion',
+        seq++,
+        parentMeta
+      );
       if (m) extracted.push(m);
       foundCollection = true;
     }
@@ -722,7 +1066,7 @@ function extractCxpMovementsFromPayload(
     if (single) extracted.push(single);
   }
 
-  return collapseVerifiablePaymentSplits(extracted);
+  return collapseVerifiablePaymentSplits(enrichPaymentSplitsFromContext(extracted, lookups));
 }
 
 function computeCurrencyTotals(movements: AuditCxpMovementRow[]): AuditCurrencyTotals[] {
@@ -749,10 +1093,10 @@ function computeCurrencyTotals(movements: AuditCxpMovementRow[]): AuditCurrencyT
 }
 
 const HUMAN_FIELD_LABELS: Record<string, string> = {
-  AcreedorID: 'Acreedor',
-  acreedorId: 'Acreedor',
-  NombreAcreedor: 'Acreedor',
-  AcreedorNombre: 'Acreedor',
+  AcreedorID: 'Cliente',
+  acreedorId: 'Cliente',
+  NombreAcreedor: 'Cliente',
+  AcreedorNombre: 'Cliente',
   TrabajadorID: 'Trabajador',
   NombreTrabajador: 'Trabajador',
   FechaReal: 'Fecha del movimiento',
@@ -1090,14 +1434,18 @@ function buildFieldComparisonRows(
 
 /**
  * Construye el modelo completo, limpio y comprensible para la tabla principal
- * y la ventana de detalle de un registro del Historial posterior al cierre.
+ * y la ventana de detalle de un registro de Ajustes al cierre.
  */
 export function buildAuditDetailModel(
   item: HistorialPostCierreItem,
   ctx?: AuditLookupContext
 ): AuditDetailModel {
   const lookups = buildLookupMaps(ctx);
-  const { category, label: operationLabel } = classifyAuditOperation(item.Operacion);
+  const { category, label: operationLabel } = classifyAuditOperation(item.Operacion, {
+    modulo: item.Modulo,
+    anterior: item.Anterior,
+    nuevo: item.Nuevo,
+  });
   const moduleLabel = formatAuditModuleLabel(item.Modulo);
   const periodLabel = formatAuditPeriodLabel(item);
   const isCxp = isCxpAuditModule(item.Modulo);
@@ -1136,7 +1484,11 @@ export function buildAuditDetailModel(
 
   // Construir resumen claro en español para la tabla principal (nunca [object Object])
   let summaryText = '—';
-  if (isCxp && movements.length > 0) {
+  if (category === 'cierre') {
+    summaryText = `Período ${periodLabel} cerrado`;
+  } else if (category === 'reapertura') {
+    summaryText = `Período ${periodLabel} reabierto`;
+  } else if (isCxp && movements.length > 0) {
     if (category === 'importacion' || movements.length > 1) {
       const acreedorPrefix =
         distinctAcreedores.size === 1
@@ -1193,18 +1545,23 @@ export function buildAuditDetailModel(
 
   // Nota de efecto contable sobre el período cerrado
   let accountingEffectNote: string | undefined;
-  if (isCxp && (category === 'importacion' || movements.length > 1) && currencyTotals.length > 0) {
+  if (category === 'cierre' || category === 'reapertura') {
+    accountingEffectNote = undefined;
+  } else if (
+    isCxp &&
+    (category === 'importacion' || movements.length > 1) &&
+    currencyTotals.length > 0
+  ) {
     const lines = currencyTotals.map((ct) => {
-      const sign = ct.efectoNeto > 0 ? '+' : ct.efectoNeto < 0 ? '-' : '';
-      const dir =
-        ct.efectoNeto > 0
-          ? 'incremento en saldo por pagar'
-          : ct.efectoNeto < 0
-            ? 'reducción en saldo por pagar'
-            : 'efecto neto neutro';
-      return `${sign}${formatReceiptCurrency(Math.abs(ct.efectoNeto), ct.moneda)} (${dir})`;
+      if (ct.efectoNeto > 0) {
+        return `incremento del saldo por pagar de ${formatReceiptCurrency(ct.efectoNeto, ct.moneda)}`;
+      }
+      if (ct.efectoNeto < 0) {
+        return `reducción del saldo por pagar de ${formatReceiptCurrency(Math.abs(ct.efectoNeto), ct.moneda)}`;
+      }
+      return `efecto neto neutro (${formatReceiptCurrency(0, ct.moneda)})`;
     });
-    accountingEffectNote = `Efecto neto en ${periodLabel}: ${lines.join(' · ')}`;
+    accountingEffectNote = `Efecto neto en ${periodLabel}: ${lines.join(' · ')}.`;
   } else if (amountChange?.etiquetaEfecto) {
     accountingEffectNote = `${amountChange.etiquetaEfecto} (${periodLabel})`;
   }

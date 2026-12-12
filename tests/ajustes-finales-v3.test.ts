@@ -615,15 +615,18 @@ describe('7 y 8. Reporte de Cuentas por pagar: Con saldo / Sin saldo / Todos, pe
     assert.equal(marSinSaldo.totales.saldoCierreBs, 0);
   });
 
-  it('ReportesAdminModule elimina selectores redundantes de cliente/trabajador e incluye barras de estado y moneda detrás del importe', () => {
+  it('ReportesAdminModule elimina selectores redundantes de cliente/trabajador e incluye barras de estado, criterio directo, Por cliente y moneda detrás del importe', () => {
     const src = readSource('src/components/admin/ReportesAdminModule.tsx');
     assert.doesNotMatch(src, /Todos los clientes/);
     assert.doesNotMatch(src, /Todos los trabajadores/);
     assert.match(src, /data-sueldos-status-bar="true"/);
     assert.match(src, /data-cxp-status-bar="true"/);
-    assert.match(src, /data-sueldos-filters-btn="true"/);
+    assert.doesNotMatch(src, /data-sueldos-filters-btn="true"/);
+    assert.match(src, /Por fecha de pago/);
+    assert.match(src, /Por período de sueldo/);
     assert.match(src, /Por trabajador/);
-    assert.match(src, /Por acreedor/);
+    assert.match(src, /Por cliente/);
+    assert.doesNotMatch(src, /Por acreedor/);
     assert.match(src, /formatReceiptBs\(/);
     assert.match(src, /formatReceiptUsd\(/);
     assert.match(src, /formatReceiptCurrency\(/);
@@ -657,7 +660,8 @@ describe('7 y 8. Reporte de Cuentas por pagar: Con saldo / Sin saldo / Todos, pe
         onErrorToast: () => {},
       })
     );
-    assert.match(html, /text-\[#D20201\]/);
+    assert.match(html, /liquid-glass-icon/);
+    assert.match(html, /Reporte general/);
     assert.match(html, /Cuentas por pagar/);
     assert.match(html, /Sueldos/);
   });

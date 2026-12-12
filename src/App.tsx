@@ -596,7 +596,12 @@ export default function App() {
           void handleLoadCierresAndHistorial(activeKey);
         }
         if (sectionId === 'historial_post_cierre') {
-          const lookupToSync = getAdminModulesNeedingSync(['acreedores', 'trabajadores']);
+          const lookupToSync = getAdminModulesNeedingSync([
+            'acreedores',
+            'deudas',
+            'pagos_deudas',
+            'trabajadores',
+          ]);
           if (lookupToSync.length > 0) {
             void handleSyncAdmin(activeKey, { modules: lookupToSync, showFeedback: false });
           }
@@ -757,9 +762,15 @@ export default function App() {
         }
       }
 
+      // Cargar cierres y ajustes una sola vez en segundo plano si aún no fueron sincronizados
+      // para mostrar de inmediato el indicador de ajustes pendientes sin consultas repetitivas
+      if (cierresLastSyncedAtRef.current === 0) {
+        void handleLoadCierresAndHistorial(nextAuth.adminKey);
+      }
+
       return { success: true };
     },
-    [role, getModulesForAdminSection, handleSyncAdmin]
+    [role, getModulesForAdminSection, handleSyncAdmin, handleLoadCierresAndHistorial]
   );
 
   // Cerrar o reabrir mes directamente en Google Sheets (admin.cierres.estado + passwordCierre)
@@ -873,7 +884,13 @@ export default function App() {
         return;
       }
 
-      addToast('success', 'Modificación contabilizada', 'Registro actualizado correctamente.');
+      const nowIso = new Date().toISOString();
+      setPostClosingHistory((prev) =>
+        prev.map((item) =>
+          item.ID === id ? { ...item, Contabilizado: true, ActualizadoEn: nowIso } : item
+        )
+      );
+      addToast('success', 'Ajuste contabilizado', 'Registro confirmado correctamente.');
       await handleLoadCierresAndHistorial(activeKey);
     },
     [addToast, handleAdminAuthInvalid, handleLoadCierresAndHistorial]

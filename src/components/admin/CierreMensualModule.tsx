@@ -17,6 +17,7 @@ import {
   CierreMensual,
   Deuda,
   HistorialPostCierreItem,
+  PagoDeuda,
   Trabajador,
 } from '../../types';
 import { formatReceiptCurrency, MONTH_NAMES_ES } from '../../utils/adminFormat';
@@ -24,6 +25,8 @@ import { formatPeriodEs } from '../../utils/cierreMensual';
 import {
   AuditOperationCategory,
   buildAuditDetailModel,
+  isClosureLifecycleAuditItem,
+  isPendingAuditAdjustment,
 } from '../../utils/historialPostCierreHelpers';
 import { CustomSelect } from '../CustomSelect';
 import {
@@ -35,6 +38,7 @@ import {
   ADMIN_STICKY_TH_CLASS,
 } from './AdminUiPrimitives';
 import { ClosedMonthAuthModal } from './ClosedMonthAuthModal';
+import { ConfirmDialog } from './ConfirmDialog';
 import { AdminStickyScreenHeader } from './MobileSubScreenHeader';
 import { useRegisterBackModal } from '../../hooks/useBackNavigation';
 
@@ -229,7 +233,7 @@ export const CierreMensualModule: React.FC<CierreMensualViewProps> = ({
 
         <p className="text-xs text-slate-600">
           {isSelectedClosed
-            ? `${formatPeriodEs(selectedYear, selectedMonth)} está cerrado. Toda modificación posterior exigirá contraseña administrativa y quedará registrada en el historial.`
+            ? `${formatPeriodEs(selectedYear, selectedMonth)} está cerrado. Toda modificación posterior exigirá contraseña administrativa y quedará registrada en Ajustes al cierre.`
             : `${formatPeriodEs(selectedYear, selectedMonth)} está abierto para registros y modificaciones normales.`}
         </p>
       </div>
@@ -341,6 +345,7 @@ interface HistorialPostCierreModuleProps {
   loading?: boolean;
   acreedores?: Acreedor[];
   deudas?: Deuda[];
+  pagosDeudas?: PagoDeuda[];
   trabajadores?: Trabajador[];
   onRefresh?: () => Promise<void>;
   onMarkContabilizado: (id: string) => Promise<void>;
@@ -356,6 +361,10 @@ function getOperationBadgeStyle(category: AuditOperationCategory): string {
       return 'border-blue-200 bg-blue-50 text-[#1E40AF]';
     case 'eliminacion':
       return 'border-rose-200 bg-rose-50 text-[#B91C1C]';
+    case 'cierre':
+      return 'border-slate-300 bg-slate-100 text-slate-800';
+    case 'reapertura':
+      return 'border-teal-200 bg-teal-50 text-teal-800';
   }
 }
 
@@ -364,46 +373,60 @@ export const HistorialPostCierreModule: React.FC<HistorialPostCierreModuleProps>
   loading = false,
   acreedores = [],
   deudas = [],
+  pagosDeudas = [],
   trabajadores = [],
   onRefresh,
   onMarkContabilizado,
 }) => {
-  const [filterEstado, setFilterEstado] = useState<'todos' | 'pendientes' | 'contabilizados'>(
-    'todos'
+  const [filterEstado, setFilterEstado] = useState<'pendientes' | 'contabilizados' | 'todos'>(
+    'pendientes'
   );
   const [busyId, setBusyId] = useState<string | null>(null);
   const [detailItemId, setDetailItemId] = useState<string | null>(null);
+  const [confirmMarkItemId, setConfirmMarkItemId] = useState<string | null>(null);
 
   useRegisterBackModal(Boolean(detailItemId), () => setDetailItemId(null));
 
   const enrichedItems = useMemo(() => {
-    const ctx = { acreedores, deudas, trabajadores };
+    const ctx = { acreedores, deudas, pagosDeudas, trabajadores };
     return items.map((item) => ({
       item,
       model: buildAuditDetailModel(item, ctx),
+      isClosure: isClosureLifecycleAuditItem(item),
+      isPending: isPendingAuditAdjustment(item),
     }));
-  }, [items, acreedores, deudas, trabajadores]);
+  }, [items, acreedores, deudas, pagosDeudas, trabajadores]);
+
+  const pendingCount = useMemo(
+    () => enrichedItems.filter((entry) => entry.isPending).length,
+    [enrichedItems]
+  );
+
+  const contabilizadosCount = useMemo(
+    () => enrichedItems.filter((entry) => !entry.isClosure && entry.item.Contabilizado).length,
+    [enrichedItems]
+  );
 
   const filteredItems = useMemo(() => {
-    return enrichedItems.filter(({ item }) => {
-      if (filterEstado === 'pendientes') return !item.Contabilizado;
-      if (filterEstado === 'contabilizados') return item.Contabilizado;
+    return enrichedItems.filter((entry) => {
+      if (filterEstado === 'pendientes') return entry.isPending;
+      if (filterEstado === 'contabilizados') return !entry.isClosure && entry.item.Contabilizado;
       return true;
     });
   }, [enrichedItems, filterEstado]);
-
-  const pendingCount = useMemo(() => items.filter((i) => !i.Contabilizado).length, [items]);
 
   const activeDetail = useMemo(
     () => enrichedItems.find((e) => e.item.ID === detailItemId) || null,
     [enrichedItems, detailItemId]
   );
 
-  const handleMark = async (id: string) => {
-    if (busyId) return;
-    setBusyId(id);
+  const handleConfirmMark = async () => {
+    if (!confirmMarkItemId || busyId) return;
+    const targetId = confirmMarkItemId;
+    setBusyId(targetId);
     try {
-      await onMarkContabilizado(id);
+      await onMarkContabilizado(targetId);
+      setConfirmMarkItemId(null);
     } finally {
       setBusyId(null);
     }
@@ -412,15 +435,19 @@ export const HistorialPostCierreModule: React.FC<HistorialPostCierreModuleProps>
   return (
     <div className="space-y-3">
       <AdminStickyScreenHeader
-        title="Historial posterior al cierre"
-        subtitle={`${pendingCount} pendiente${pendingCount === 1 ? '' : 's'} de contabilizar`}
+        title="Ajustes al cierre"
+        subtitle={
+          pendingCount > 0
+            ? `${pendingCount} pendiente${pendingCount === 1 ? '' : 's'} de contabilizar`
+            : 'Sin ajustes pendientes de contabilizar'
+        }
         rightActions={
           onRefresh ? (
             <button
               type="button"
               onClick={() => void onRefresh()}
               disabled={loading}
-              title="Actualizar historial"
+              title="Actualizar ajustes al cierre"
               className="h-9 w-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 flex items-center justify-center cursor-pointer disabled:opacity-50"
             >
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
@@ -432,14 +459,14 @@ export const HistorialPostCierreModule: React.FC<HistorialPostCierreModuleProps>
       <div className={`${ADMIN_CARD_CLASS} p-3.5 flex flex-wrap items-center justify-between gap-2.5`}>
         <div className="flex items-center gap-2.5">
           <span className="text-sm font-bold text-slate-900">
-            Modificaciones posteriores al cierre
+            Ajustes al cierre
           </span>
           <span
             className={`text-xs font-semibold tabular-nums ${
               pendingCount > 0 ? ADMIN_FIN_TONE.warningText : ADMIN_FIN_TONE.zeroText
             }`}
           >
-            ({pendingCount} pendientes)
+            ({pendingCount} pendiente{pendingCount === 1 ? '' : 's'})
           </span>
           {loading && <Loader2 className="h-3.5 w-3.5 animate-spin text-[#1E40AF]" />}
         </div>
@@ -447,14 +474,14 @@ export const HistorialPostCierreModule: React.FC<HistorialPostCierreModuleProps>
         <div className="flex items-center gap-2">
           <CustomSelect
             value={filterEstado}
-            onChange={(v) => setFilterEstado(v as 'todos' | 'pendientes' | 'contabilizados')}
+            onChange={(v) => setFilterEstado(v as 'pendientes' | 'contabilizados' | 'todos')}
             ariaLabel="Filtrar estado"
             size="sm"
-            className="min-w-[160px]"
+            className="min-w-[175px]"
             options={[
-              { value: 'todos', label: `Todos (${items.length})` },
               { value: 'pendientes', label: `Pendientes (${pendingCount})` },
-              { value: 'contabilizados', label: `Contabilizados (${items.length - pendingCount})` },
+              { value: 'contabilizados', label: `Contabilizados (${contabilizadosCount})` },
+              { value: 'todos', label: `Todos (${items.length})` },
             ]}
           />
         </div>
@@ -464,10 +491,11 @@ export const HistorialPostCierreModule: React.FC<HistorialPostCierreModuleProps>
         <div className={`${ADMIN_CARD_CLASS} py-12 px-4 text-center`}>
           <ClipboardCheck className="h-8 w-8 text-slate-300 mx-auto" />
           <p className="mt-2 text-sm font-semibold text-slate-700">
-            Sin modificaciones posteriores al cierre
-          </p>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Las operaciones autorizadas en períodos cerrados se registran automáticamente en el historial.
+            {filterEstado === 'pendientes'
+              ? 'No hay ajustes pendientes de contabilizar.'
+              : filterEstado === 'contabilizados'
+                ? 'No hay ajustes contabilizados.'
+                : 'No hay registros en Ajustes al cierre.'}
           </p>
         </div>
       ) : (
@@ -501,7 +529,7 @@ export const HistorialPostCierreModule: React.FC<HistorialPostCierreModuleProps>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredItems.map(({ item, model }) => {
+                {filteredItems.map(({ item, model, isClosure }) => {
                   const formattedTs = formatTimestampBO(item.Fecha);
                   const [tsDate, ...tsRest] = formattedTs.split(/\s+/);
                   const tsTime = tsRest.join(' ');
@@ -536,7 +564,16 @@ export const HistorialPostCierreModule: React.FC<HistorialPostCierreModuleProps>
                         </p>
                       </td>
                       <td className="py-2 px-2 whitespace-nowrap">
-                        {item.Contabilizado ? (
+                        {isClosure ? (
+                          <span className="inline-flex items-center gap-1 text-slate-600 font-semibold">
+                            {model.category === 'cierre' ? (
+                              <Lock className="h-3.5 w-3.5 shrink-0" />
+                            ) : (
+                              <LockOpen className="h-3.5 w-3.5 shrink-0" />
+                            )}
+                            <span>Registrado</span>
+                          </span>
+                        ) : item.Contabilizado ? (
                           <span
                             className={`inline-flex items-center gap-1 ${ADMIN_FIN_TONE.salesText} font-semibold`}
                           >
@@ -565,7 +602,7 @@ export const HistorialPostCierreModule: React.FC<HistorialPostCierreModuleProps>
                               <span>Detalle</span>
                             </button>
                           )}
-                          {item.Contabilizado ? (
+                          {isClosure ? null : item.Contabilizado ? (
                             <span className="text-[10.5px] text-slate-400 font-medium pl-1">
                               {item.ActualizadoEn ? formatTimestampBO(item.ActualizadoEn) : 'Revisado'}
                             </span>
@@ -573,11 +610,11 @@ export const HistorialPostCierreModule: React.FC<HistorialPostCierreModuleProps>
                             <button
                               type="button"
                               disabled={busyId === item.ID}
-                              onClick={() => void handleMark(item.ID)}
+                              onClick={() => setConfirmMarkItemId(item.ID)}
                               className={`h-7 px-2 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-55 shrink-0 whitespace-nowrap ${ADMIN_BTN_PRIMARY}`}
                             >
                               {busyId === item.ID && <Loader2 className="h-3 w-3 animate-spin" />}
-                              <span>Marcar contabilizado</span>
+                              <span>Confirmar contabilización</span>
                             </button>
                           )}
                         </div>
@@ -591,7 +628,7 @@ export const HistorialPostCierreModule: React.FC<HistorialPostCierreModuleProps>
 
           {/* Lista móvil limpia */}
           <div className="md:hidden divide-y divide-slate-100">
-            {filteredItems.map(({ item, model }) => (
+            {filteredItems.map(({ item, model, isClosure }) => (
               <div key={item.ID} className="p-3.5 space-y-2">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5 min-w-0">
@@ -621,23 +658,34 @@ export const HistorialPostCierreModule: React.FC<HistorialPostCierreModuleProps>
                 </p>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <span
-                    className={`text-[11px] font-semibold inline-flex items-center gap-1 ${
-                      item.Contabilizado ? ADMIN_FIN_TONE.salesText : ADMIN_FIN_TONE.warningText
-                    }`}
-                  >
-                    {item.Contabilizado ? (
-                      <>
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        <span>Contabilizado</span>
-                      </>
-                    ) : (
-                      <>
-                        <AlertTriangle className="h-3.5 w-3.5" />
-                        <span>Pendiente</span>
-                      </>
-                    )}
-                  </span>
+                  {isClosure ? (
+                    <span className="text-[11px] font-semibold inline-flex items-center gap-1 text-slate-600">
+                      {model.category === 'cierre' ? (
+                        <Lock className="h-3.5 w-3.5" />
+                      ) : (
+                        <LockOpen className="h-3.5 w-3.5" />
+                      )}
+                      <span>Registrado</span>
+                    </span>
+                  ) : (
+                    <span
+                      className={`text-[11px] font-semibold inline-flex items-center gap-1 ${
+                        item.Contabilizado ? ADMIN_FIN_TONE.salesText : ADMIN_FIN_TONE.warningText
+                      }`}
+                    >
+                      {item.Contabilizado ? (
+                        <>
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          <span>Contabilizado</span>
+                        </>
+                      ) : (
+                        <>
+                          <AlertTriangle className="h-3.5 w-3.5" />
+                          <span>Pendiente</span>
+                        </>
+                      )}
+                    </span>
+                  )}
                   <div className="flex items-center gap-1.5">
                     {(item.Anterior || item.Nuevo) && (
                       <button
@@ -649,15 +697,15 @@ export const HistorialPostCierreModule: React.FC<HistorialPostCierreModuleProps>
                         <span>Detalle</span>
                       </button>
                     )}
-                    {!item.Contabilizado && (
+                    {!isClosure && !item.Contabilizado && (
                       <button
                         type="button"
                         disabled={busyId === item.ID}
-                        onClick={() => void handleMark(item.ID)}
+                        onClick={() => setConfirmMarkItemId(item.ID)}
                         className={`h-8 px-3 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-55 ${ADMIN_BTN_PRIMARY}`}
                       >
                         {busyId === item.ID && <Loader2 className="h-3 w-3 animate-spin" />}
-                        <span>Marcar contabilizado</span>
+                        <span>Confirmar contabilización</span>
                       </button>
                     )}
                   </div>
@@ -670,7 +718,7 @@ export const HistorialPostCierreModule: React.FC<HistorialPostCierreModuleProps>
 
       {/* Ventana de detalle estructurado y comprensible (sin JSON crudo) */}
       {activeDetail && (() => {
-        const { item, model } = activeDetail;
+        const { item, model, isClosure } = activeDetail;
         const showMovementsTable = model.isCxp && model.movements.length > 0;
         const singleAcreedorName =
           showMovementsTable && !model.hasMultipleAcreedores
@@ -682,7 +730,7 @@ export const HistorialPostCierreModule: React.FC<HistorialPostCierreModuleProps>
             className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
             role="dialog"
             aria-modal="true"
-            aria-label="Detalle de modificación posterior al cierre"
+            aria-label="Detalle de ajuste al cierre"
           >
             <div className="w-full sm:max-w-2xl max-h-[88vh] bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
               {/* Encabezado del modal */}
@@ -815,7 +863,7 @@ export const HistorialPostCierreModule: React.FC<HistorialPostCierreModuleProps>
                           <tr className="border-b border-slate-200 bg-white text-slate-700">
                             <th className="py-2 px-3 font-bold whitespace-nowrap">Fecha</th>
                             {model.hasMultipleAcreedores && (
-                              <th className="py-2 px-3 font-bold whitespace-nowrap">Acreedor</th>
+                              <th className="py-2 px-3 font-bold whitespace-nowrap">Cliente</th>
                             )}
                             <th className="py-2 px-3 font-bold">Detalle</th>
                             <th className="py-2 px-3 font-bold text-right whitespace-nowrap">
@@ -839,11 +887,6 @@ export const HistorialPostCierreModule: React.FC<HistorialPostCierreModuleProps>
                               )}
                               <td className="py-2 px-3 text-slate-800">
                                 <span>{mov.detalle}</span>
-                                {mov.splitCount > 1 && (
-                                  <span className="ml-1.5 text-[10.5px] text-slate-500">
-                                    (pago agrupado)
-                                  </span>
-                                )}
                               </td>
                               <td className="py-2 px-3 text-right font-semibold tabular-nums whitespace-nowrap text-slate-900">
                                 {mov.prestamo > 0
@@ -963,15 +1006,15 @@ export const HistorialPostCierreModule: React.FC<HistorialPostCierreModuleProps>
 
               {/* Pie del modal */}
               <div className="px-4 py-2.5 border-t border-slate-200 bg-slate-50/70 flex items-center justify-end gap-2 shrink-0">
-                {!item.Contabilizado && (
+                {!isClosure && !item.Contabilizado && (
                   <button
                     type="button"
                     disabled={busyId === item.ID}
-                    onClick={() => void handleMark(item.ID)}
+                    onClick={() => setConfirmMarkItemId(item.ID)}
                     className={`h-8 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55 ${ADMIN_BTN_PRIMARY}`}
                   >
                     {busyId === item.ID && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                    <span>Marcar contabilizado</span>
+                    <span>Confirmar contabilización</span>
                   </button>
                 )}
                 <button
@@ -986,6 +1029,21 @@ export const HistorialPostCierreModule: React.FC<HistorialPostCierreModuleProps>
           </div>
         );
       })()}
+
+      {/* Diálogo unificado de confirmación de contabilización */}
+      <ConfirmDialog
+        open={Boolean(confirmMarkItemId)}
+        title="Confirmar contabilización"
+        message="¿Confirmas que este ajuste ya fue registrado o revisado en tu contabilidad?"
+        cancelLabel="Cancelar"
+        confirmLabel="Confirmar"
+        danger={false}
+        loading={Boolean(confirmMarkItemId && busyId === confirmMarkItemId)}
+        onCancel={() => {
+          if (!busyId) setConfirmMarkItemId(null);
+        }}
+        onConfirm={() => void handleConfirmMark()}
+      />
     </div>
   );
 };

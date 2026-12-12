@@ -449,9 +449,10 @@ export function buildSueldosReportData(params: {
     } else {
       // CRITERIO TRABAJADO ("Por período de sueldo")
       if (periodMode === 'mensual' && planilla) {
-        matchesPeriod = planilla.Anio === anio && planilla.Mes === mes;
+        matchesPeriod =
+          Number(planilla.Anio) === Number(anio) && Number(planilla.Mes) === Number(mes);
       } else if (periodMode === 'anual' && planilla) {
-        matchesPeriod = planilla.Anio === anio;
+        matchesPeriod = Number(planilla.Anio) === Number(anio);
       } else {
         matchesPeriod = matchesDateRange(workedDateISO, desdeISO, hastaISO);
       }

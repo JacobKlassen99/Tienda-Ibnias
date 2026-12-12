@@ -693,7 +693,7 @@ test('3. Protección con pagos registrados (>0 pagos): solo actualiza Detalle y 
 
 test('4. Formatos de números con decimales y fechas DD/MM/YYYY en módulo de Cuentas por Pagar', async () => {
   assert.equal(formatNumber(18137.71, 2), '18,137.71');
-  assert.equal(formatCurrency(18137.71, 'USD'), '$\u00A018,137.71');
+  assert.equal(formatCurrency(18137.71, 'USD'), '18,137.71\u00A0$');
   assert.equal(formatDateES('2026-07-01'), '01/07/2026');
   assert.equal(toCalendarISO('01/08/2026'), '2026-08-01');
   assert.equal(parseInputNumber('18,137.71'), 18137.71);
@@ -801,6 +801,6 @@ test('5. Renderizado de ficha de préstamo (PLAN y NORMAL) incluye botón Editar
       initialDeudaId: 'DEU-GP-001',
     })
   );
-  assert.ok(detailHtml.includes('Editar préstamo'));
+  assert.ok(detailHtml.includes('Editar plan de pago'));
   assert.ok(detailHtml.includes('01/07/2026'));
 });

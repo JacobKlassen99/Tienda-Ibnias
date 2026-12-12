@@ -12,6 +12,7 @@ import {
   ChevronRight,
   History,
   GitCompareArrows,
+  FilePlus2,
 } from 'lucide-react';
 import {
   AdminMemoryData,
@@ -93,7 +94,7 @@ interface VentasUtilidadesModuleProps {
   resetSignal?: number;
 }
 
-type VentasSection = 'home' | 'historial' | 'resumen' | 'comparacion';
+type VentasSection = 'home' | 'registro' | 'historial' | 'resumen' | 'comparacion';
 type ResumenMode = 'anio' | 'rango';
 type ChartMetric = 'ventas' | 'utilidades' | 'compras';
 type CompareScope = 'completo' | 'equivalente';
@@ -236,8 +237,9 @@ export const VentasUtilidadesModule: React.FC<VentasUtilidadesModuleProps> = ({
   const [compareError, setCompareError] = useState<string | null>(null);
   const compareAbortRef = useRef<AbortController | null>(null);
 
-  // Modal Form
+  // Modal / Inline Registro Form
   const [modalOpen, setModalOpen] = useState(false);
+  const [registroEditing, setRegistroEditing] = useState(false);
   const [formState, setFormState] = useState<VentaFormState>({
     Anio: initialYM.year,
     Mes: initialYM.month,
@@ -280,7 +282,17 @@ export const VentasUtilidadesModule: React.FC<VentasUtilidadesModuleProps> = ({
 
   useEffect(() => {
     if (!onMobileHeaderChange) return;
-    if (activeSection === 'historial') {
+    if (activeSection === 'registro') {
+      onMobileHeaderChange({
+        title: 'Registro mensual',
+        subtitle: `${getMonthName(selectedMonth)} ${selectedYear}`,
+        onBack: () => {
+          setRegistroEditing(false);
+          setActiveSection('home');
+          scrollAdminToTop();
+        },
+      });
+    } else if (activeSection === 'historial') {
       onMobileHeaderChange({
         title: 'Historial mensual',
         onBack: () => {
@@ -324,7 +336,7 @@ export const VentasUtilidadesModule: React.FC<VentasUtilidadesModuleProps> = ({
     return () => {
       onMobileHeaderChange(null);
     };
-  }, [onMobileHeaderChange, activeSection, compareYear, comparePrevYear]);
+  }, [onMobileHeaderChange, activeSection, selectedMonth, selectedYear, compareYear, comparePrevYear]);
 
   const yearOptions = useMemo(
     () => buildYearOptions(adminData.ventas_mensuales, initialYM.year),
@@ -337,6 +349,14 @@ export const VentasUtilidadesModule: React.FC<VentasUtilidadesModuleProps> = ({
         (v) => v.Anio === selectedYear && v.Mes === selectedMonth
       ) || null,
     [adminData.ventas_mensuales, selectedYear, selectedMonth]
+  );
+
+  const homeCalendarRecord = useMemo(
+    () =>
+      adminData.ventas_mensuales.find(
+        (v) => v.Anio === initialYM.year && v.Mes === initialYM.month
+      ) || null,
+    [adminData.ventas_mensuales, initialYM.year, initialYM.month]
   );
 
   const filteredHistory = useMemo(() => {
@@ -655,23 +675,37 @@ export const VentasUtilidadesModule: React.FC<VentasUtilidadesModuleProps> = ({
   // MODAL CRUD HANDLERS
   // ============================================================================
 
+  const populateFormForMonth = useCallback(
+    (anio: number, mes: number, existing?: VentaMensual | null) => {
+      setFormState({
+        ID: existing?.ID,
+        Anio: anio,
+        Mes: mes,
+        VentasEfectivo: existing ? formatNumber(existing.VentasEfectivo) : '',
+        VentasBanco: existing ? formatNumber(existing.VentasBanco) : '',
+        VentasCuenta: existing ? formatNumber(existing.VentasCuenta) : '',
+        Utilidades: existing ? formatNumber(existing.Utilidades) : '',
+        Compras: existing ? formatNumber(existing.Compras) : '',
+        Observacion: existing?.Observacion || '',
+      });
+      setFormError(null);
+      setVentaWriteStatus('idle');
+      setPendingVentaVerifyFn(null);
+    },
+    []
+  );
+
   const openModalForMonth = (anio: number, mes: number, existing?: VentaMensual | null) => {
-    setFormState({
-      ID: existing?.ID,
-      Anio: anio,
-      Mes: mes,
-      VentasEfectivo: existing ? formatNumber(existing.VentasEfectivo) : '',
-      VentasBanco: existing ? formatNumber(existing.VentasBanco) : '',
-      VentasCuenta: existing ? formatNumber(existing.VentasCuenta) : '',
-      Utilidades: existing ? formatNumber(existing.Utilidades) : '',
-      Compras: existing ? formatNumber(existing.Compras) : '',
-      Observacion: existing?.Observacion || '',
-    });
-    setFormError(null);
-    setVentaWriteStatus('idle');
-    setPendingVentaVerifyFn(null);
+    populateFormForMonth(anio, mes, existing);
     setModalOpen(true);
   };
+
+  useEffect(() => {
+    if (activeSection === 'registro') {
+      populateFormForMonth(selectedYear, selectedMonth, selectedMonthRecord);
+      setRegistroEditing(!selectedMonthRecord);
+    }
+  }, [activeSection, selectedYear, selectedMonth, selectedMonthRecord, populateFormForMonth]);
 
   const handleSaveVenta = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -741,6 +775,7 @@ export const VentasUtilidadesModule: React.FC<VentasUtilidadesModuleProps> = ({
           setPendingVentaVerifyFn(null);
           onSuccessToast(`${getMonthName(targetMes)} ${targetAnio} confirmado en el servidor.`);
           setModalOpen(false);
+          setRegistroEditing(false);
           setDetailVenta(null);
           await onSyncModules(['ventas_mensuales']);
           return;
@@ -794,6 +829,7 @@ export const VentasUtilidadesModule: React.FC<VentasUtilidadesModuleProps> = ({
         `${getMonthName(targetMes)} ${targetAnio} guardado correctamente.`
       );
       setModalOpen(false);
+      setRegistroEditing(false);
       setDetailVenta(null);
       await onSyncModules(['ventas_mensuales']);
     } finally {
@@ -1048,7 +1084,7 @@ export const VentasUtilidadesModule: React.FC<VentasUtilidadesModuleProps> = ({
   // ============================================================================
 
   const renderMonthSummaryCard = () => {
-    const rec = selectedMonthRecord;
+    const rec = homeCalendarRecord;
     const margin = rec ? calcMarginPct(rec.Utilidades, rec.TotalVentas) : null;
     const utilTone = !rec
       ? ADMIN_FIN_TONE.zeroText
@@ -1058,47 +1094,33 @@ export const VentasUtilidadesModule: React.FC<VentasUtilidadesModuleProps> = ({
           ? ADMIN_FIN_TONE.dangerText
           : ADMIN_FIN_TONE.zeroText;
 
+    if (!rec) {
+      return (
+        <div
+          className={`${ADMIN_CARD_CLASS} px-3.5 py-2.5`}
+          data-ventas-current-month-empty="true"
+        >
+          <p className="text-xs sm:text-sm font-bold tracking-wide text-slate-800">
+            <span className="uppercase">
+              {getMonthName(initialYM.month)} {initialYM.year}
+            </span>
+            <span className="font-normal text-slate-500"> — Sin registro</span>
+          </p>
+        </div>
+      );
+    }
+
     return (
       <div className={`${ADMIN_CARD_CLASS} overflow-hidden`}>
-        <div className="p-3 space-y-2.5 border-b border-slate-200/80">
-          <AdminPeriodSelectorRow
-            month={selectedMonth}
-            year={selectedYear}
-            yearOptions={yearOptions}
-            onMonthChange={setSelectedMonth}
-            onYearChange={setSelectedYear}
-          />
-
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-slate-600">
-              {getMonthName(selectedMonth)} {selectedYear}
-            </span>
-            <button
-              type="button"
-              onClick={() => openModalForMonth(selectedYear, selectedMonth, rec)}
-              className={`h-9 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap ${
-                rec ? ADMIN_BTN_SECONDARY : ADMIN_BTN_PRIMARY
-              }`}
-            >
-              {rec ? (
-                <Pencil className="h-3.5 w-3.5 text-slate-700" />
-              ) : (
-                <Plus className="h-3.5 w-3.5" />
-              )}
-              <span>{rec ? 'Editar mes' : 'Registrar mes'}</span>
-            </button>
-          </div>
+        <div className="px-3.5 py-2.5 border-b border-slate-200/80 flex items-center justify-between gap-2">
+          <span className="text-xs font-bold uppercase tracking-wide text-slate-800">
+            {getMonthName(initialYM.month)} {initialYM.year}
+          </span>
+          <span className="text-xs font-semibold text-emerald-700">Registrado</span>
         </div>
 
-        {/* Contenido único limpio del mes */}
-        {!rec ? (
-          <div className="p-6 text-center">
-            <p className="text-sm font-semibold text-slate-700">
-              Sin registro para {getMonthName(selectedMonth)} {selectedYear}
-            </p>
-          </div>
-        ) : (
-          <div className="p-3 space-y-2.5">
+        {/* Contenido único limpio del mes actual */}
+        <div className="p-3 space-y-2.5">
             {/* Total ventas destacado en verde semántico */}
             <div
               className={`px-3.5 py-2.5 rounded-xl border flex items-baseline justify-between gap-2 ${
@@ -1185,6 +1207,290 @@ export const VentasUtilidadesModule: React.FC<VentasUtilidadesModuleProps> = ({
               </div>
             )}
           </div>
+      </div>
+    );
+  };
+
+  // ============================================================================
+  // VISTA DEDICADA: REGISTRO MENSUAL (CONSULTAR / REGISTRAR / EDITAR)
+  // ============================================================================
+
+  const renderRegistroMensualView = () => {
+    const rec = selectedMonthRecord;
+    const margin = rec ? calcMarginPct(rec.Utilidades, rec.TotalVentas) : null;
+    const utilTone = !rec
+      ? ADMIN_FIN_TONE.zeroText
+      : rec.Utilidades > 0
+        ? ADMIN_FIN_TONE.salesText
+        : rec.Utilidades < 0
+          ? ADMIN_FIN_TONE.dangerText
+          : ADMIN_FIN_TONE.zeroText;
+
+    return (
+      <div className="space-y-3">
+        <div className={`${ADMIN_CARD_CLASS} p-3 space-y-2.5`}>
+          <AdminPeriodSelectorRow
+            month={selectedMonth}
+            year={selectedYear}
+            yearOptions={yearOptions}
+            onMonthChange={(m) => {
+              setSelectedMonth(m);
+            }}
+            onYearChange={(y) => {
+              setSelectedYear(y);
+            }}
+          />
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-slate-700">
+              {getMonthName(selectedMonth)} {selectedYear}
+            </span>
+            <span className={`font-semibold ${rec ? 'text-emerald-700' : 'text-slate-500'}`}>
+              {rec ? 'Registrado' : 'Pendiente de registro'}
+            </span>
+          </div>
+        </div>
+
+        {rec && !registroEditing ? (
+          <div className={`${ADMIN_CARD_CLASS} p-3.5 space-y-3`}>
+            <div
+              className={`px-3.5 py-2.5 rounded-xl border flex items-baseline justify-between gap-2 ${
+                rec.TotalVentas > 0
+                  ? ADMIN_FIN_TONE.salesBox
+                  : 'bg-slate-50 border-slate-200'
+              }`}
+            >
+              <span
+                className={`text-xs font-semibold uppercase tracking-wide ${
+                  rec.TotalVentas > 0 ? ADMIN_FIN_TONE.salesText : ADMIN_FIN_TONE.zeroText
+                }`}
+              >
+                Total ventas
+              </span>
+              <span
+                className={`text-xl font-bold tabular-nums whitespace-nowrap ${
+                  rec.TotalVentas > 0 ? ADMIN_FIN_TONE.salesText : ADMIN_FIN_TONE.zeroText
+                }`}
+              >
+                {formatBs(rec.TotalVentas)}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-1.5 text-xs sm:text-sm">
+              <div className="flex items-center justify-between py-1 border-b border-slate-100">
+                <span className="text-slate-600">Efectivo</span>
+                <span className="font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                  {formatBs(rec.VentasEfectivo)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between py-1 border-b border-slate-100">
+                <span className="text-slate-600">Utilidades</span>
+                <span className={`font-bold tabular-nums whitespace-nowrap ${utilTone}`}>
+                  {formatBs(rec.Utilidades)}
+                  {margin !== null && (
+                    <span className="text-[11px] font-semibold ml-1.5 opacity-90">
+                      ({formatPercentES(margin)})
+                    </span>
+                  )}
+                </span>
+              </div>
+              <div className="flex items-center justify-between py-1 border-b border-slate-100">
+                <span className="text-slate-600">Banco</span>
+                <span className="font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                  {formatBs(rec.VentasBanco)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between py-1 border-b border-slate-100">
+                <span className="text-slate-600">Compras</span>
+                <span className="font-semibold text-slate-700 tabular-nums whitespace-nowrap">
+                  {formatBs(rec.Compras)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between py-1">
+                <span className="text-slate-600">A cuenta</span>
+                <span className="font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                  {formatBs(rec.VentasCuenta)}
+                </span>
+              </div>
+            </div>
+
+            {rec.Observacion && rec.Observacion.trim() !== '' && (
+              <div className="pt-2 border-t border-slate-100 text-xs text-slate-600">
+                <span className="font-semibold text-slate-700">Observación: </span>
+                {rec.Observacion}
+              </div>
+            )}
+
+            <div className="pt-2 border-t border-slate-200 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(rec)}
+                className="h-10 px-3.5 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Eliminar</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  populateFormForMonth(rec.Anio, rec.Mes, rec);
+                  setRegistroEditing(true);
+                }}
+                className={`h-10 px-5 rounded-xl text-xs font-semibold flex items-center gap-1.5 ${ADMIN_BTN_PRIMARY}`}
+              >
+                <Pencil className="h-3.5 w-3.5 text-white" />
+                <span>Editar mes</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={handleSaveVenta} className={`${ADMIN_CARD_CLASS} overflow-hidden`}>
+            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900">
+                {rec ? `Editar ${getMonthName(selectedMonth)} ${selectedYear}` : `Registrar ${getMonthName(selectedMonth)} ${selectedYear}`}
+              </h3>
+            </div>
+            <div className="p-4 space-y-2.5">
+              {formError && (
+                <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+                  {formError}
+                </p>
+              )}
+
+              {(
+                [
+                  { key: 'VentasEfectivo', label: 'Efectivo (Bs)' },
+                  { key: 'VentasBanco', label: 'Banco (Bs)' },
+                  { key: 'VentasCuenta', label: 'A cuenta (Bs)' },
+                ] as const
+              ).map(({ key, label }) => (
+                <div key={key} className="flex items-center justify-between gap-3">
+                  <label className="text-xs font-semibold text-slate-700 shrink-0">
+                    {label}
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={formState[key]}
+                    onChange={(e) =>
+                      setFormState((f) => ({ ...f, [key]: e.target.value }))
+                    }
+                    onBlur={() =>
+                      setFormState((f) => ({ ...f, [key]: formatInputOnBlur(f[key]) }))
+                    }
+                    placeholder="0.00"
+                    className={`w-44 px-3 text-right tabular-nums ${ADMIN_INPUT_CLASS}`}
+                  />
+                </div>
+              ))}
+
+              <div
+                className={`px-3 py-2.5 rounded-xl border flex items-center justify-between ${
+                  computedTotalVentas > 0
+                    ? ADMIN_FIN_TONE.salesBox
+                    : 'bg-slate-50 border-slate-200'
+                }`}
+              >
+                <span
+                  className={`text-xs font-bold ${
+                    computedTotalVentas > 0 ? ADMIN_FIN_TONE.salesText : ADMIN_FIN_TONE.zeroText
+                  }`}
+                >
+                  Total ventas
+                </span>
+                <span
+                  className={`text-sm font-bold tabular-nums whitespace-nowrap ${
+                    computedTotalVentas > 0 ? ADMIN_FIN_TONE.salesText : ADMIN_FIN_TONE.zeroText
+                  }`}
+                >
+                  {formatBs(computedTotalVentas)}
+                </span>
+              </div>
+
+              {(
+                [
+                  { key: 'Utilidades', label: 'Utilidades (Bs)' },
+                  { key: 'Compras', label: 'Compras (Bs)' },
+                ] as const
+              ).map(({ key, label }) => (
+                <div key={key} className="flex items-center justify-between gap-3">
+                  <label className="text-xs font-semibold text-slate-700 shrink-0">
+                    {label}
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={formState[key]}
+                    onChange={(e) =>
+                      setFormState((f) => ({ ...f, [key]: e.target.value }))
+                    }
+                    onBlur={() =>
+                      setFormState((f) => ({ ...f, [key]: formatInputOnBlur(f[key]) }))
+                    }
+                    placeholder="0.00"
+                    className={`w-44 px-3 text-right tabular-nums ${ADMIN_INPUT_CLASS}`}
+                  />
+                </div>
+              ))}
+
+              {computedFormMargin !== null && (
+                <div className="flex items-center justify-between text-xs text-slate-500 px-1">
+                  <span>Margen estimado</span>
+                  <span
+                    className={`font-semibold tabular-nums ${
+                      computedFormMargin >= 0 ? ADMIN_FIN_TONE.salesText : ADMIN_FIN_TONE.dangerText
+                    }`}
+                  >
+                    {formatPercentES(computedFormMargin)}
+                  </span>
+                </div>
+              )}
+
+              <div className="pt-1">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Observación
+                </label>
+                <input
+                  type="text"
+                  value={formState.Observacion}
+                  onChange={(e) =>
+                    setFormState((f) => ({ ...f, Observacion: e.target.value }))
+                  }
+                  placeholder="Opcional"
+                  className={`w-full px-3 ${ADMIN_INPUT_CLASS}`}
+                />
+              </div>
+
+              {ventaWriteStatus === 'pending_confirmation' && (
+                <WriteStatusNotice
+                  status="pending_confirmation"
+                  message={formError}
+                  verifying={ventaVerifying}
+                  onVerify={pendingVentaVerifyFn ? () => void pendingVentaVerifyFn() : undefined}
+                />
+              )}
+            </div>
+
+            <div className="px-4 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
+              {rec && (
+                <button
+                  type="button"
+                  onClick={() => setRegistroEditing(false)}
+                  disabled={saving || ventaVerifying}
+                  className={`h-10 px-4 rounded-xl text-xs font-semibold ${ADMIN_BTN_SECONDARY}`}
+                >
+                  Cancelar
+                </button>
+              )}
+              <button
+                type="submit"
+                disabled={saving || ventaVerifying || ventaWriteStatus === 'pending_confirmation'}
+                className={`h-10 px-5 rounded-xl text-xs font-semibold flex items-center gap-1.5 ${ADMIN_BTN_PRIMARY}`}
+              >
+                {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <span>{rec ? 'Guardar cambios' : 'Registrar mes'}</span>
+              </button>
+            </div>
+          </form>
         )}
       </div>
     );
@@ -2132,14 +2438,25 @@ export const VentasUtilidadesModule: React.FC<VentasUtilidadesModuleProps> = ({
           {renderMonthSummaryCard()}
 
           <AdminSubmenuGrid
-            columns={3}
+            columns={2}
             items={[
               {
+                id: 'registro',
+                variant: 'primary',
+                title: 'Registro mensual',
+                meta: 'Registrar ventas, utilidades y compras.',
+                icon: <FilePlus2 />,
+                onClick: () => {
+                  setActiveSection('registro');
+                  scrollAdminToTop();
+                },
+              },
+              {
                 id: 'historial',
+                variant: 'secondary',
                 title: 'Historial mensual',
                 meta: `${adminData.ventas_mensuales.length} mes${adminData.ventas_mensuales.length === 1 ? '' : 'es'}`,
                 icon: <History />,
-                iconColorClass: 'text-blue-600',
                 onClick: () => {
                   setActiveSection('historial');
                   scrollAdminToTop();
@@ -2147,10 +2464,10 @@ export const VentasUtilidadesModule: React.FC<VentasUtilidadesModuleProps> = ({
               },
               {
                 id: 'resumen',
+                variant: 'secondary',
                 title: 'Resumen por periodo',
                 meta: resumenMode === 'anio' ? `Año ${resumenYear}` : `${resumenDesde} a ${resumenHasta}`,
                 icon: <BarChart3 />,
-                iconColorClass: 'text-emerald-600',
                 onClick: () => {
                   setActiveSection('resumen');
                   scrollAdminToTop();
@@ -2158,10 +2475,10 @@ export const VentasUtilidadesModule: React.FC<VentasUtilidadesModuleProps> = ({
               },
               {
                 id: 'comparacion',
+                variant: 'secondary',
                 title: 'Comparación anual',
                 meta: `${compareYear} vs ${comparePrevYear}`,
                 icon: <GitCompareArrows />,
-                iconColorClass: 'text-violet-600',
                 onClick: () => {
                   setActiveSection('comparacion');
                   scrollAdminToTop();
@@ -2175,18 +2492,23 @@ export const VentasUtilidadesModule: React.FC<VentasUtilidadesModuleProps> = ({
           {/* Encabezado fijo unificado (escritorio y móvil vía portal) */}
           <AdminStickyScreenHeader
             title={
-              activeSection === 'historial'
-                ? 'Historial mensual'
-                : activeSection === 'resumen'
-                  ? 'Resumen por periodo'
-                  : 'Comparación anual'
+              activeSection === 'registro'
+                ? 'Registro mensual'
+                : activeSection === 'historial'
+                  ? 'Historial mensual'
+                  : activeSection === 'resumen'
+                    ? 'Resumen por periodo'
+                    : 'Comparación anual'
             }
             subtitle={
-              activeSection === 'comparacion'
-                ? `${compareYear} vs ${comparePrevYear}`
-                : undefined
+              activeSection === 'registro'
+                ? `${getMonthName(selectedMonth)} ${selectedYear}`
+                : activeSection === 'comparacion'
+                  ? `${compareYear} vs ${comparePrevYear}`
+                  : undefined
             }
             onBack={() => {
+              setRegistroEditing(false);
               setActiveSection('home');
               scrollAdminToTop();
             }}
@@ -2206,6 +2528,7 @@ export const VentasUtilidadesModule: React.FC<VentasUtilidadesModuleProps> = ({
             }
           />
 
+          {activeSection === 'registro' && renderRegistroMensualView()}
           {activeSection === 'historial' && renderHistorialView()}
           {activeSection === 'resumen' && renderResumenView()}
           {activeSection === 'comparacion' && renderComparacionView()}

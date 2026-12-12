@@ -86,13 +86,16 @@ describe('1 & 3. Menús administrativos verticales e icono UserRound en Clientes
       sueldos.indexOf('<AdminSubmenuGrid') + 800
     );
     assert.ok(
-      sBlock.indexOf("title: 'Planillas mensuales'") < sBlock.indexOf("title: 'Trabajadores'")
+      sBlock.indexOf("title: 'Planillas de sueldos'") < sBlock.indexOf("title: 'Trabajadores'")
     );
 
     const ventas = readSource('src/components/admin/VentasUtilidadesModule.tsx');
     const vBlock = ventas.slice(
       ventas.indexOf('<AdminSubmenuGrid'),
-      ventas.indexOf('<AdminSubmenuGrid') + 1200
+      ventas.indexOf('<AdminSubmenuGrid') + 1500
+    );
+    assert.ok(
+      vBlock.indexOf("title: 'Registro mensual'") < vBlock.indexOf("title: 'Historial mensual'")
     );
     assert.ok(
       vBlock.indexOf("title: 'Historial mensual'") <

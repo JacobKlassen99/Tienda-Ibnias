@@ -26,7 +26,7 @@ const NAV_ITEMS: {
   id: ActiveTab;
   label: string;
   mobileLabel: string;
-  icon: React.ComponentType<{ className?: string }>;
+  icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
 }[] = [
   { id: 'registrar', label: 'Registrar', mobileLabel: 'Registrar', icon: FilePlus2 },
   { id: 'reportes', label: 'Registros', mobileLabel: 'Registros', icon: BarChart3 },
@@ -81,24 +81,26 @@ export const Navbar: React.FC<NavbarProps> = ({
                 id={`nav-tab-${item.id}`}
                 type="button"
                 onClick={() => onSelectTab(item.id)}
-                className={`w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-2xl text-sm font-semibold transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wine-700 focus-visible:ring-offset-1 ${
+                className={`w-full flex items-center justify-between gap-3 px-2.5 py-2.5 rounded-2xl text-sm font-semibold border transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D20201] focus-visible:ring-offset-1 ${
                   isActive
-                    ? 'bg-wine-700 text-white shadow-md shadow-wine-700/20'
-                    : 'text-slate-700 hover:bg-slate-100/90 hover:text-slate-950'
+                    ? 'bg-[#FFF2F2]/85 text-[#D20201] border-[#FBC5C5]/80 shadow-2xs'
+                    : 'text-slate-700 border-transparent hover:bg-slate-50/90 hover:text-slate-950'
                 }`}
               >
-                <span className="flex items-center gap-3 min-w-0">
-                  <Icon
-                    className={`h-5 w-5 shrink-0 ${
-                      isActive ? 'text-white' : 'text-slate-500'
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className={`h-8 w-8 rounded-xl flex items-center justify-center shrink-0 ${
+                      isActive ? 'liquid-glass-icon-active' : 'liquid-glass-icon'
                     }`}
-                  />
+                  >
+                    <Icon className="h-[18px] w-[18px]" strokeWidth={1.9} />
+                  </span>
                   <span className="truncate whitespace-nowrap">{item.label}</span>
                 </span>
                 {item.id === 'admin' && adminUnlocked && (
                   <LockOpen
                     className={`h-4 w-4 shrink-0 ${
-                      isActive ? 'text-wine-100' : 'text-wine-700'
+                      isActive ? 'text-[#D20201]' : 'text-[#D20201]/80'
                     }`}
                     aria-label="Administración desbloqueada"
                   />
@@ -117,9 +119,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div className="flex items-center gap-2.5 px-3 py-2.5 rounded-2xl bg-white border border-slate-200/80">
             <div
               className={`h-9 w-9 rounded-xl flex items-center justify-center shrink-0 ${
-                role === 'admin'
-                  ? 'bg-wine-50 text-wine-700'
-                  : 'bg-slate-100 text-slate-600'
+                role === 'admin' ? 'liquid-glass-icon-active' : 'liquid-glass-icon'
               }`}
             >
               {role === 'admin' ? (
@@ -228,7 +228,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl border border-slate-200">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
-                <div className="h-10 w-10 rounded-xl bg-wine-50 text-wine-700 flex items-center justify-center shrink-0">
+                <div className="h-10 w-10 rounded-xl liquid-glass-icon-active flex items-center justify-center shrink-0">
                   <LogOut className="h-5 w-5" />
                 </div>
                 <div>

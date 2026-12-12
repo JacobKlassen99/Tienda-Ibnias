@@ -105,17 +105,17 @@ export function formatQuantityES(value: number | string | null | undefined): str
 }
 
 /**
- * Importe en Bolivianos con espacio irrompible: "Bs 290,505.61"
+ * Importe en Bolivianos con espacio irrompible detrás del número: "290,505.61 Bs"
  */
 export function formatBs(value: number | string | null | undefined): string {
-  return `Bs${NBSP}${formatNumber(value, 2)}`;
+  return `${formatNumber(value, 2)}${NBSP}Bs`;
 }
 
 /**
- * Importe en Dólares con espacio irrompible: "$ 18,138.00"
+ * Importe en Dólares con espacio irrompible detrás del número: "18,138.00 $"
  */
 export function formatUsd(value: number | string | null | undefined): string {
-  return `$${NBSP}${formatNumber(value, 2)}`;
+  return `${formatNumber(value, 2)}${NBSP}$`;
 }
 
 export function formatCurrency(
@@ -133,10 +133,10 @@ export function formatReceiptBs(value: number | string | null | undefined): stri
 }
 
 /**
- * Importe en Dólares para recibos con símbolo detrás del importe: "500.00 USD"
+ * Importe en Dólares para recibos con símbolo detrás del importe: "500.00 $"
  */
 export function formatReceiptUsd(value: number | string | null | undefined): string {
-  return `${formatNumber(value, 2)}${NBSP}USD`;
+  return `${formatNumber(value, 2)}${NBSP}$`;
 }
 
 /**

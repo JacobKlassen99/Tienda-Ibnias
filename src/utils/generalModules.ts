@@ -18,6 +18,7 @@ export interface GeneralModuleVisualMeta {
   shortLabel: string;
   icon: React.ComponentType<{ className?: string }>;
   iconContainerClass: string;
+  iconColorClass: string;
   badgeClass: string;
   accentTextClass: string;
   activeTabClass: string;
@@ -32,10 +33,11 @@ export const GENERAL_MODULES_META: GeneralModuleVisualMeta[] = [
     label: 'Retiro de inventario',
     shortLabel: 'Retiro de inventario',
     icon: PackageMinus,
-    iconContainerClass: 'bg-emerald-50 text-emerald-700 border border-emerald-200/80',
-    badgeClass: 'bg-emerald-50 text-emerald-700 border border-emerald-200/80',
-    accentTextClass: 'text-emerald-700',
-    activeTabClass: 'bg-emerald-50 text-emerald-800 border-emerald-300',
+    iconContainerClass: 'liquid-glass-icon',
+    iconColorClass: 'text-[#2563EB]',
+    badgeClass: 'bg-blue-50 text-[#2563EB] border border-blue-200/80',
+    accentTextClass: 'text-[#2563EB]',
+    activeTabClass: 'bg-blue-50 text-[#2563EB] border-blue-300',
   },
   {
     formId: 'caja_banco',
@@ -45,10 +47,11 @@ export const GENERAL_MODULES_META: GeneralModuleVisualMeta[] = [
     label: 'Efectivo y Banco',
     shortLabel: 'Efectivo y Banco',
     icon: Wallet,
-    iconContainerClass: 'bg-sky-50 text-sky-700 border border-sky-200/80',
-    badgeClass: 'bg-sky-50 text-sky-700 border border-sky-200/80',
-    accentTextClass: 'text-sky-700',
-    activeTabClass: 'bg-sky-50 text-sky-800 border-sky-300',
+    iconContainerClass: 'liquid-glass-icon',
+    iconColorClass: 'text-[#059669]',
+    badgeClass: 'bg-emerald-50 text-[#059669] border border-emerald-200/80',
+    accentTextClass: 'text-[#059669]',
+    activeTabClass: 'bg-emerald-50 text-[#059669] border-emerald-300',
   },
   {
     formId: 'vencidos',
@@ -58,10 +61,11 @@ export const GENERAL_MODULES_META: GeneralModuleVisualMeta[] = [
     label: 'Vencidos',
     shortLabel: 'Vencidos',
     icon: CalendarX,
-    iconContainerClass: 'bg-amber-50 text-amber-700 border border-amber-200/80',
-    badgeClass: 'bg-amber-50 text-amber-700 border border-amber-200/80',
-    accentTextClass: 'text-amber-700',
-    activeTabClass: 'bg-amber-50 text-amber-800 border-amber-300',
+    iconContainerClass: 'liquid-glass-icon',
+    iconColorClass: 'text-[#DC2626]',
+    badgeClass: 'bg-red-50 text-[#DC2626] border border-red-200/80',
+    accentTextClass: 'text-[#DC2626]',
+    activeTabClass: 'bg-red-50 text-[#DC2626] border-red-300',
   },
   {
     formId: 'compra',
@@ -71,10 +75,11 @@ export const GENERAL_MODULES_META: GeneralModuleVisualMeta[] = [
     label: 'Compra y Construcción',
     shortLabel: 'Compra y Construcción',
     icon: Hammer,
-    iconContainerClass: 'bg-violet-50 text-violet-700 border border-violet-200/80',
-    badgeClass: 'bg-violet-50 text-violet-700 border border-violet-200/80',
-    accentTextClass: 'text-violet-700',
-    activeTabClass: 'bg-violet-50 text-violet-800 border-violet-300',
+    iconContainerClass: 'liquid-glass-icon',
+    iconColorClass: 'text-[#D97706]',
+    badgeClass: 'bg-amber-50 text-[#D97706] border border-amber-200/80',
+    accentTextClass: 'text-[#D97706]',
+    activeTabClass: 'bg-amber-50 text-[#D97706] border-amber-300',
   },
   {
     formId: 'bonificaciones',
@@ -84,10 +89,11 @@ export const GENERAL_MODULES_META: GeneralModuleVisualMeta[] = [
     label: 'Bonificaciones',
     shortLabel: 'Bonificaciones',
     icon: Gift,
-    iconContainerClass: 'bg-emerald-50 text-emerald-700 border border-emerald-200/80',
-    badgeClass: 'bg-emerald-50 text-emerald-700 border border-emerald-200/80',
-    accentTextClass: 'text-emerald-700',
-    activeTabClass: 'bg-emerald-50 text-emerald-800 border-emerald-300',
+    iconContainerClass: 'liquid-glass-icon',
+    iconColorClass: 'text-[#9333EA]',
+    badgeClass: 'bg-purple-50 text-[#9333EA] border border-purple-200/80',
+    accentTextClass: 'text-[#9333EA]',
+    activeTabClass: 'bg-purple-50 text-[#9333EA] border-purple-300',
   },
 ];
 
@@ -95,7 +101,8 @@ export const ALL_ORIGEN_TAB_META = {
   id: 'todos' as const,
   label: 'Todos',
   icon: ClipboardList,
-  iconContainerClass: 'bg-slate-100 text-slate-700 border border-slate-200',
+  iconContainerClass: 'liquid-glass-icon',
+  iconColorClass: 'text-[#475569]',
 };
 
 export function getModuleMetaByOrigen(origen: RegistroOrigen): GeneralModuleVisualMeta {

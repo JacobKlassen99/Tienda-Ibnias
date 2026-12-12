@@ -412,6 +412,42 @@ export const SueldosModule: React.FC<SueldosModuleProps> = ({
     [adminData.trabajadores]
   );
 
+  const homeCalendarYear = now.getFullYear();
+  const homeCalendarMonth = now.getMonth() + 1;
+
+  const homePlanilla: Planilla | null = useMemo(() => {
+    return (
+      adminData.planillas.find(
+        (p) => Number(p.Anio) === homeCalendarYear && Number(p.Mes) === homeCalendarMonth
+      ) || null
+    );
+  }, [adminData.planillas, homeCalendarYear, homeCalendarMonth]);
+
+  const homePlanillaLines = useMemo(() => {
+    if (!homePlanilla) return [];
+    return adminData.planillas_detalle.filter((l) => l.PlanillaID === homePlanilla.ID);
+  }, [homePlanilla, adminData.planillas_detalle]);
+
+  const homePayrollTotals = useMemo(() => {
+    let total = 0;
+    let pagado = 0;
+    let pendiente = 0;
+    for (const line of homePlanillaLines) {
+      const amount = Number(line.TotalBs) || 0;
+      total += amount;
+      if (line.Estado === 'PAGADO') {
+        pagado += amount;
+      } else {
+        pendiente += amount;
+      }
+    }
+    return {
+      total: Math.round(total * 100) / 100,
+      pagado: Math.round(pagado * 100) / 100,
+      pendiente: Math.round(pendiente * 100) / 100,
+    };
+  }, [homePlanillaLines]);
+
   const mobileShareRef = useRef({
     buildPayrollSummaryDoc: (): PrintableDocument | null => null,
     handlePrintPayrollSummary: () => {},
@@ -2375,58 +2411,64 @@ export const SueldosModule: React.FC<SueldosModuleProps> = ({
       {/* ==================== NAVEGACIÓN UNIFICADA (ESCRITORIO Y MÓVIL) ==================== */}
       {activeSection === 'home' ? (
         <div className="space-y-3">
-          {/* Resumen compacto del mes */}
+          {/* Resumen compacto del mes calendario actual */}
           <div className={ADMIN_CARD_CLASS + ' p-3.5'}>
             <div className="flex items-center justify-between gap-2 mb-2.5">
               <span className="text-xs font-bold uppercase tracking-wide text-slate-800">
-                {getMonthName(selectedMonth)} {selectedYear}
+                {getMonthName(homeCalendarMonth)} {homeCalendarYear}
               </span>
               <span
                 className={`text-xs font-semibold ${
-                  currentPlanilla
-                    ? currentPlanilla.Estado === 'CERRADA'
+                  homePlanilla
+                    ? homePlanilla.Estado === 'CERRADA'
                       ? 'text-slate-500'
                       : 'text-emerald-700'
                     : 'text-slate-500'
                 }`}
               >
-                {currentPlanilla
-                  ? currentPlanilla.Estado === 'CERRADA'
+                {homePlanilla
+                  ? homePlanilla.Estado === 'CERRADA'
                     ? 'Cerrada'
                     : 'Abierta'
                   : 'Sin planilla'}
               </span>
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              <div>
-                <p className="text-[11px] text-slate-500">Total</p>
-                <p className="text-sm sm:text-base font-bold text-slate-900 tabular-nums whitespace-nowrap">
-                  {formatBs(payrollTotals.total)}
-                </p>
+            {!homePlanilla ? (
+              <p className="text-xs text-slate-500 py-1">
+                Aún no se generó la planilla de este mes.
+              </p>
+            ) : (
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <p className="text-[11px] text-slate-500">Total</p>
+                  <p className="text-sm sm:text-base font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                    {formatBs(homePayrollTotals.total)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-slate-500">Pagado</p>
+                  <p
+                    className={`text-sm sm:text-base font-bold tabular-nums whitespace-nowrap ${
+                      homePayrollTotals.pagado > 0 ? ADMIN_FIN_TONE.salesText : ADMIN_FIN_TONE.zeroText
+                    }`}
+                  >
+                    {formatBs(homePayrollTotals.pagado)}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="text-[11px] text-slate-500">Pendiente</p>
+                  <p
+                    className={`text-sm sm:text-base font-bold tabular-nums whitespace-nowrap ${
+                      homePayrollTotals.pendiente > 0
+                        ? ADMIN_FIN_TONE.pendingText
+                        : ADMIN_FIN_TONE.zeroText
+                    }`}
+                  >
+                    {formatBs(homePayrollTotals.pendiente)}
+                  </p>
+                </div>
               </div>
-              <div>
-                <p className="text-[11px] text-slate-500">Pagado</p>
-                <p
-                  className={`text-sm sm:text-base font-bold tabular-nums whitespace-nowrap ${
-                    payrollTotals.pagado > 0 ? ADMIN_FIN_TONE.salesText : ADMIN_FIN_TONE.zeroText
-                  }`}
-                >
-                  {formatBs(payrollTotals.pagado)}
-                </p>
-              </div>
-              <div className="text-right">
-                <p className="text-[11px] text-slate-500">Pendiente</p>
-                <p
-                  className={`text-sm sm:text-base font-bold tabular-nums whitespace-nowrap ${
-                    payrollTotals.pendiente > 0
-                      ? ADMIN_FIN_TONE.pendingText
-                      : ADMIN_FIN_TONE.zeroText
-                  }`}
-                >
-                  {formatBs(payrollTotals.pendiente)}
-                </p>
-              </div>
-            </div>
+            )}
           </div>
 
           <AdminSubmenuGrid
@@ -2434,10 +2476,10 @@ export const SueldosModule: React.FC<SueldosModuleProps> = ({
             items={[
               {
                 id: 'planilla',
-                title: 'Planillas mensuales',
-                meta: currentPlanilla ? `${workerGroups.length} trabajadores` : 'Generar planilla',
+                variant: 'primary',
+                title: 'Planillas de sueldos',
+                meta: 'Generar y gestionar planillas mensuales.',
                 icon: <CalendarPlus />,
-                iconColorClass: 'text-emerald-600',
                 onClick: () => {
                   setActiveSection('planilla');
                   scrollAdminToTop();
@@ -2445,10 +2487,10 @@ export const SueldosModule: React.FC<SueldosModuleProps> = ({
               },
               {
                 id: 'trabajadores',
+                variant: 'secondary',
                 title: 'Trabajadores',
                 meta: `${activeWorkersCount} activos`,
                 icon: <Users />,
-                iconColorClass: 'text-blue-600',
                 onClick: () => {
                   setActiveSection('trabajadores');
                   scrollAdminToTop();

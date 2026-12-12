@@ -98,8 +98,8 @@ export const AdminShareMenuButton: React.FC<AdminShareMenuButtonProps> = ({
   onExportExcel,
   extraOptions,
   disabled = false,
-  ariaLabel = 'Compartir y exportar',
-  title = 'Compartir',
+  ariaLabel = 'Imprimir / Compartir',
+  title = 'Imprimir / Compartir',
 }) => {
   const [open, setOpen] = useState(false);
   const [whatsAppExpanded, setWhatsAppExpanded] = useState(false);
@@ -652,9 +652,12 @@ export const AdminShareMenuButton: React.FC<AdminShareMenuButtonProps> = ({
         aria-expanded={open}
         title={title}
         data-admin-share-button="true"
-        className="h-9 w-9 rounded-xl border border-slate-200 bg-white hover:bg-[#FFF2F2]/60 active:bg-[#FDE4E4] text-[#D20201] flex items-center justify-center shrink-0 transition touch-manipulation cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D20201]"
+        className="h-9 w-9 md:w-auto md:px-3 rounded-xl border border-slate-200 bg-white hover:bg-[#FFF2F2]/60 active:bg-[#FDE4E4] text-[#D20201] inline-flex items-center justify-center md:gap-2 shrink-0 transition touch-manipulation cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D20201]"
       >
-        <Share2 className="h-4 w-4 text-[#D20201]" />
+        <Share2 className="h-4 w-4 text-[#D20201] shrink-0" />
+        <span className="hidden md:inline text-xs font-semibold text-[#D20201] whitespace-nowrap">
+          Imprimir / Compartir
+        </span>
       </button>
       {open &&
         (typeof document !== 'undefined' ? createPortal(menuContent, document.body) : menuContent)}

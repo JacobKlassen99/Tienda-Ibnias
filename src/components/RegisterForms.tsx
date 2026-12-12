@@ -23,9 +23,10 @@ import {
   isAmbiguousWriteResponse,
 } from '../api';
 import { verifyGeneralWriteOutcome } from '../sync/syncService';
-import { formatBs, formatNumber, parseInputNumber, translateAdminError } from '../utils/adminFormat';
+import { formatBs, parseInputNumber, translateAdminError } from '../utils/adminFormat';
 import { getLocalTodayCalendarISO, parseCalendarDate } from '../utils/calendarDate';
 import { GENERAL_MODULES_META, getModuleMetaByFormId } from '../utils/generalModules';
+import { computeVencidoTotal } from '../utils/registrosDisplay';
 import { usePwaUpdateGuard } from '../utils/pwaUpdateGuard';
 import { CustomSelect } from './CustomSelect';
 import { WriteStatusNotice } from './WriteStatusNotice';
@@ -116,7 +117,6 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
   const [vencCantidad, setVencCantidad] = useState<string>('1');
   const [vencProducto, setVencProducto] = useState('');
   const [vencPrecioCompra, setVencPrecioCompra] = useState<string>('');
-  const [vencPrecioVenta, setVencPrecioVenta] = useState<string>('0');
 
   // 4. Compra y Construcción
   const [compraFecha, setCompraFecha] = useState(getTodayString());
@@ -154,11 +154,7 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
 
   const vencCantNum = toValidNumber(vencCantidad);
   const vencCompraNum = toValidNumber(vencPrecioCompra);
-  const vencVentaNum = toValidNumber(vencPrecioVenta);
-  const vencPerdida =
-    ((Number.isFinite(vencCompraNum) ? vencCompraNum : 0) -
-      (Number.isFinite(vencVentaNum) ? vencVentaNum : 0)) *
-    (Number.isFinite(vencCantNum) ? vencCantNum : 0);
+  const vencTotalCalculado = computeVencidoTotal(vencCantNum, vencCompraNum);
 
   const compraPrecioNum = toValidNumber(compraPrecio);
   const compraTotal = Number.isFinite(compraPrecioNum) ? compraPrecioNum : 0;
@@ -455,20 +451,14 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
       return;
     }
 
-    const pVenta = vencPrecioVenta.trim() === '' ? 0 : toValidNumber(vencPrecioVenta);
-    if (!Number.isFinite(pVenta) || pVenta < 0) {
-      onErrorToast('El precio de venta no puede ser negativo.');
-      return;
-    }
-
-    const perdida = Math.round((pCompra - pVenta) * cant * 100) / 100;
-    const summary = `${vencProducto.trim()} (${cant} u.) — Pérdida: ${formatBs(perdida)}`;
+    const totalCalculado = computeVencidoTotal(cant, pCompra);
+    const summary = `${vencProducto.trim()} (${cant} u.) — Total: ${formatBs(totalCalculado)}`;
     await executeVerifiedAdd({
       hoja: 'Vencidos',
       mod: 'vencidos',
       expectedFechaISO: vencFecha,
       expectedProducto: vencProducto,
-      expectedMonto: perdida,
+      expectedMonto: totalCalculado,
       formLabel: 'Vencidos',
       summary,
       successMessage: 'Producto vencido registrado correctamente.',
@@ -476,7 +466,6 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
         setVencProducto('');
         setVencCantidad('1');
         setVencPrecioCompra('');
-        setVencPrecioVenta('0');
       },
       sendRequest: () =>
         addExpired(token, {
@@ -484,7 +473,7 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
           producto: vencProducto,
           cantidad: cant,
           precioCompra: pCompra,
-          precioVenta: pVenta,
+          precioVenta: 0,
         }),
     });
   };
@@ -611,7 +600,7 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
                 <div
                   className={`h-10 w-10 sm:h-11 sm:w-11 rounded-xl flex items-center justify-center shrink-0 ${mod.iconContainerClass}`}
                 >
-                  <Icon className="h-5 w-5" />
+                  <Icon className={`h-5 w-5 ${mod.iconColorClass}`} />
                 </div>
 
                 <span className="flex-1 min-w-0 text-xs sm:text-sm font-semibold text-slate-900 leading-snug">
@@ -648,7 +637,7 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
           <div
             className={`h-9 w-9 rounded-xl flex items-center justify-center shrink-0 ${selectedMeta.iconContainerClass}`}
           >
-            <SelectedIcon className="h-4 w-4" />
+            <SelectedIcon className={`h-4 w-4 ${selectedMeta.iconColorClass}`} />
           </div>
           <h1 className="text-base sm:text-lg font-bold text-slate-900 truncate">
             {selectedMeta.label}
@@ -912,38 +901,19 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
 
         {/* 3. VENCIDOS */}
         {activeForm === 'vencidos' && (
-          <form onSubmit={handleVencidosSubmit} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5 flex items-center gap-1.5">
-                  <Calendar className="h-3.5 w-3.5 text-slate-400" />
-                  <span>Fecha</span>
-                </label>
-                <input
-                  type="date"
-                  value={vencFecha}
-                  onChange={(e) => setVencFecha(e.target.value)}
-                  required
-                  className={INPUT_BASE_CLASS}
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Cantidad
-                </label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={vencCantidad}
-                  onChange={(e) => setVencCantidad(sanitizeTypingNumeric(e.target.value))}
-                  onPaste={(e) => handleNumericPaste(e, setVencCantidad)}
-                  onBlur={() => setVencCantidad((v) => normalizeOnBlur(v) || '1')}
-                  placeholder="Ej. 0.5, 1, 1.5"
-                  required
-                  className={`${INPUT_BASE_CLASS} tabular-nums`}
-                />
-              </div>
+          <form onSubmit={handleVencidosSubmit} className="space-y-4" data-vencidos-create-form="true">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5 flex items-center gap-1.5">
+                <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                <span>Fecha</span>
+              </label>
+              <input
+                type="date"
+                value={vencFecha}
+                onChange={(e) => setVencFecha(e.target.value)}
+                required
+                className={INPUT_BASE_CLASS}
+              />
             </div>
 
             <div>
@@ -960,7 +930,24 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="grid grid-cols-2 gap-3.5">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Cantidad
+                </label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={vencCantidad}
+                  onChange={(e) => setVencCantidad(sanitizeTypingNumeric(e.target.value))}
+                  onPaste={(e) => handleNumericPaste(e, setVencCantidad)}
+                  onBlur={() => setVencCantidad((v) => normalizeOnBlur(v) || '1')}
+                  placeholder="Ej. 0.372, 1, 1.5"
+                  required
+                  className={`${INPUT_BASE_CLASS} tabular-nums`}
+                />
+              </div>
+
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                   Precio de compra
@@ -982,42 +969,20 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
                   />
                 </div>
               </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Precio de venta
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 pointer-events-none">
-                    Bs
-                  </span>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    value={vencPrecioVenta}
-                    onChange={(e) => setVencPrecioVenta(sanitizeTypingNumeric(e.target.value))}
-                    onPaste={(e) => handleNumericPaste(e, setVencPrecioVenta)}
-                    onBlur={() => setVencPrecioVenta((v) => normalizeOnBlur(v) || '0')}
-                    placeholder="0.00"
-                    className={`${INPUT_BASE_CLASS} pl-9 font-semibold tabular-nums`}
-                  />
-                </div>
-              </div>
             </div>
 
             <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 flex items-center justify-between gap-3">
               <div>
                 <span className="text-xs font-semibold text-slate-700 block">
-                  Pérdida calculada
+                  Total calculado
                 </span>
                 <span className="text-[11px] text-slate-500 tabular-nums">
-                  ({formatNumber(Number.isFinite(vencCompraNum) ? vencCompraNum : 0)} −{' '}
-                  {formatNumber(Number.isFinite(vencVentaNum) ? vencVentaNum : 0)}) ×{' '}
-                  {Number.isFinite(vencCantNum) ? vencCantNum : 0}
+                  {Number.isFinite(vencCantNum) ? vencCantNum : 0} ×{' '}
+                  {formatBs(Number.isFinite(vencCompraNum) ? vencCompraNum : 0)}
                 </span>
               </div>
               <span className="text-lg font-bold text-slate-900 tabular-nums whitespace-nowrap">
-                {formatBs(vencPerdida)}
+                {formatBs(vencTotalCalculado)}
               </span>
             </div>
 

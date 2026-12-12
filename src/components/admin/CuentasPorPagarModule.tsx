@@ -81,8 +81,10 @@ import {
   buildLocalRegistroGeneralRawRows,
   buildNormalClientLedger,
   calcUsdEquivalentBs,
+  cleanTechnicalImportNote,
   cleanTechnicalNormalDetail,
   cleanTechnicalNormalObservacion,
+  ClientExtractOption,
   computeClientAccountSummaries,
   enrichAndGroupRegistroGeneral,
   formatCuotaScheduledLabel,
@@ -92,8 +94,10 @@ import {
   GroupedPagoItem,
   groupPagosByGrupoId,
   isNormalLedgerPago,
+  isTechnicalImportNote,
   resolveBackendReceiptNumber,
   resolveCleanPaymentDetail,
+  resolveClientExtractOptions,
   round2,
 } from '../../utils/cuentasPorPagarHelpers';
 import {
@@ -123,7 +127,6 @@ import {
   ADMIN_INPUT_CLASS,
   ADMIN_STICKY_TH_CLASS,
   ADMIN_STICKY_THEAD_ROW_CLASS,
-  AdminActionTileGrid,
   AdminSubmenuGrid,
 } from './AdminUiPrimitives';
 import {
@@ -179,9 +182,12 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
   const [selectedDeudaId, setSelectedDeudaId] = useState<string | null>(initialDeudaId);
   const [deudaPagosOpen, setDeudaPagosOpen] = useState(false);
   const [deudaExtractoOpen, setDeudaExtractoOpen] = useState(false);
+  const [deudaExtractoReturnToAcreedor, setDeudaExtractoReturnToAcreedor] = useState(false);
+  const skipNextDeudaExtractoResetRef = useRef(false);
   const [extractoMode, setExtractoMode] = useState<'reales' | 'completo'>('reales');
   const [acreedorPagosOpen, setAcreedorPagosOpen] = useState(false);
   const [acreedorExtractoOpen, setAcreedorExtractoOpen] = useState(false);
+  const [acreedorExtractoSelectorOpen, setAcreedorExtractoSelectorOpen] = useState(false);
   const [acreedorExtractoMoneda, setAcreedorExtractoMoneda] = useState<DeudaMoneda>('BS');
   const [acreedorExtractoPeriodType, setAcreedorExtractoPeriodType] = useState<
     'todo' | 'anio' | 'mes' | 'rango'
@@ -198,14 +204,20 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
   const [acreedorExtractoHasta, setAcreedorExtractoHasta] = useState<string>(todayISO);
 
   useEffect(() => {
+    if (skipNextDeudaExtractoResetRef.current) {
+      skipNextDeudaExtractoResetRef.current = false;
+      return;
+    }
     setDeudaPagosOpen(false);
     setDeudaExtractoOpen(false);
+    setDeudaExtractoReturnToAcreedor(false);
     setExtractoMode('reales');
   }, [selectedDeudaId]);
 
   useEffect(() => {
     setAcreedorPagosOpen(false);
     setAcreedorExtractoOpen(false);
+    setAcreedorExtractoSelectorOpen(false);
     setAcreedorExtractoPeriodType('todo');
   }, [selectedAcreedorId]);
 
@@ -216,20 +228,31 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
       setSelectedDeudaId(null);
       setDeudaPagosOpen(false);
       setDeudaExtractoOpen(false);
+      setDeudaExtractoReturnToAcreedor(false);
       setAcreedorPagosOpen(false);
       setAcreedorExtractoOpen(false);
+      setAcreedorExtractoSelectorOpen(false);
     }
   }, [resetSignal]);
 
+  const handleCloseDeudaExtracto = useCallback(() => {
+    setDeudaExtractoOpen(false);
+    if (deudaExtractoReturnToAcreedor) {
+      setDeudaExtractoReturnToAcreedor(false);
+      setSelectedDeudaId(null);
+    }
+    scrollAdminToTop();
+  }, [deudaExtractoReturnToAcreedor]);
+
   // Navegación Back por prioridad dentro de Cuentas por pagar
+  useRegisterBackModal(acreedorExtractoSelectorOpen, () =>
+    setAcreedorExtractoSelectorOpen(false)
+  );
   useRegisterBackScreen(deudaPagosOpen, BACK_PRIORITY.SUBDETAIL, () => {
     setDeudaPagosOpen(false);
     scrollAdminToTop();
   });
-  useRegisterBackScreen(deudaExtractoOpen, BACK_PRIORITY.SUBDETAIL, () => {
-    setDeudaExtractoOpen(false);
-    scrollAdminToTop();
-  });
+  useRegisterBackScreen(deudaExtractoOpen, BACK_PRIORITY.SUBDETAIL, handleCloseDeudaExtracto);
   useRegisterBackScreen(acreedorPagosOpen, BACK_PRIORITY.SUBDETAIL, () => {
     setAcreedorPagosOpen(false);
     scrollAdminToTop();
@@ -241,6 +264,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
   useRegisterBackScreen(Boolean(selectedDeudaId), BACK_PRIORITY.DETAIL, () => {
     setDeudaPagosOpen(false);
     setDeudaExtractoOpen(false);
+    setDeudaExtractoReturnToAcreedor(false);
     setSelectedDeudaId(null);
     scrollAdminToTop();
   });
@@ -250,6 +274,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
     () => {
       setAcreedorPagosOpen(false);
       setAcreedorExtractoOpen(false);
+      setAcreedorExtractoSelectorOpen(false);
       setSelectedAcreedorId(null);
       scrollAdminToTop();
     }
@@ -923,7 +948,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
             totalValue: formatReceiptCurrency(pago.ImportePago, pago.Moneda),
             exchangeLines,
           },
-          notes: pago.Observacion,
+          notes: cleanTechnicalImportNote(pago.Observacion) || undefined,
           showSignature: true,
           signatureLeftLabel: 'Pagado por — Tienda Ibnias',
           signatureRightLabel: `Recibido conforme — ${resolvedAcreedor?.Nombre || 'Cliente'}`,
@@ -1160,7 +1185,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
           emptyMessage: 'Sin movimientos en esta moneda o periodo.',
         },
       ],
-      notes: acreedor.Observacion,
+      notes: cleanTechnicalImportNote(acreedor.Observacion) || undefined,
     };
   };
 
@@ -1249,10 +1274,16 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
       todayISO,
     });
 
+    const usePlanTotals = extracto.mode === 'completo' && deuda.Modalidad === 'PLAN';
+    const totalPagoDisplay = usePlanTotals ? extracto.totalPagadoPlan : extracto.totalPagadoReal;
+    const totalInteresDisplay = usePlanTotals ? extracto.totalInteresPlan : extracto.totalInteresReal;
+    const totalCapitalDisplay = usePlanTotals ? extracto.totalCapitalPlan : extracto.totalCapitalReal;
+    const totalSaldoDisplay = usePlanTotals ? extracto.saldoFinalProyectado : extracto.saldoActual;
+
     return {
       format: 'a4',
       title: 'Extracto de Préstamo',
-      subtitle: `${deuda.Detalle} · ${deuda.Modalidad === 'PLAN' ? 'Plan de pago' : 'Préstamo normal'} · ${
+      subtitle: `${cleanTechnicalNormalDetail(deuda.Detalle) || (deuda.Modalidad === 'PLAN' ? 'Plan de pago' : 'Préstamo')} · ${deuda.Modalidad === 'PLAN' ? 'Plan de pago' : 'Préstamo normal'} · ${
         mode === 'completo' ? 'Plan completo' : 'Movimientos reales'
       }`,
       recipientLabel: 'Cliente',
@@ -1288,18 +1319,18 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
             row.estado,
           ]),
           totalsRow: [
-            'TOTALES REALES',
+            extracto.totalsLabel,
             '',
             formatCurrency(extracto.totalCredito, deuda.Moneda),
-            formatCurrency(extracto.totalPagadoReal, deuda.Moneda),
-            formatCurrency(extracto.totalInteresReal, deuda.Moneda),
-            formatCurrency(extracto.totalCapitalReal, deuda.Moneda),
-            formatCurrency(extracto.saldoActual, deuda.Moneda),
+            formatCurrency(totalPagoDisplay, deuda.Moneda),
+            formatCurrency(totalInteresDisplay, deuda.Moneda),
+            formatCurrency(totalCapitalDisplay, deuda.Moneda),
+            formatCurrency(totalSaldoDisplay, deuda.Moneda),
             '',
           ],
         },
       ],
-      notes: deuda.Observacion,
+      notes: cleanTechnicalImportNote(deuda.Observacion) || undefined,
     };
   };
 
@@ -1316,6 +1347,11 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
       mode,
       todayISO,
     });
+    const usePlanTotals = extracto.mode === 'completo' && deuda.Modalidad === 'PLAN';
+    const totalPagoExport = usePlanTotals ? extracto.totalPagadoPlan : extracto.totalPagadoReal;
+    const totalInteresExport = usePlanTotals ? extracto.totalInteresPlan : extracto.totalInteresReal;
+    const totalCapitalExport = usePlanTotals ? extracto.totalCapitalPlan : extracto.totalCapitalReal;
+    const totalSaldoExport = usePlanTotals ? extracto.saldoFinalProyectado : extracto.saldoActual;
 
     exportToExcel(`extracto_${deuda.Detalle.replace(/\s+/g, '_').toLowerCase()}`, [
       {
@@ -1342,13 +1378,13 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
           r.estado,
         ]),
         totalsRow: [
-          'TOTALES REALES',
+          extracto.totalsLabel,
           '',
           extracto.totalCredito,
-          extracto.totalPagadoReal,
-          extracto.totalInteresReal,
-          extracto.totalCapitalReal,
-          extracto.saldoActual,
+          totalPagoExport,
+          totalInteresExport,
+          totalCapitalExport,
+          totalSaldoExport,
           '',
         ],
       },
@@ -1371,7 +1407,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
     return {
       format: 'a4',
       title: 'Plan de Pagos',
-      subtitle: `${deuda.Detalle} · Tasa anual ${formatNumber(deuda.TasaAnual, 2)}%`,
+      subtitle: `${cleanTechnicalNormalDetail(deuda.Detalle) || 'Plan de pagos'} · Tasa anual ${formatNumber(deuda.TasaAnual, 2)}%`,
       recipientLabel: 'Cliente',
       recipientName: acreedor?.Nombre || '—',
       summaryItems: [
@@ -1567,6 +1603,50 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
   // HANDLERS: ACREEDORES, DEUDAS, PAGOS
   // ============================================================================
 
+  const handleSelectClientExtractOption = useCallback((option: ClientExtractOption) => {
+    setAcreedorExtractoSelectorOpen(false);
+    if (option.kind === 'PLAN' && option.deuda) {
+      skipNextDeudaExtractoResetRef.current = true;
+      setDeudaPagosOpen(false);
+      setExtractoMode('reales');
+      setDeudaExtractoReturnToAcreedor(true);
+      setSelectedDeudaId(option.deuda.ID);
+      setDeudaExtractoOpen(true);
+      scrollAdminToTop();
+      return;
+    }
+    setAcreedorExtractoMoneda(option.moneda);
+    setAcreedorExtractoOpen(true);
+    scrollAdminToTop();
+  }, []);
+
+  const handleOpenAcreedorExtracto = useCallback(
+    (acreedor: Acreedor) => {
+      const plan = resolveClientExtractOptions({
+        acreedorId: acreedor.ID,
+        deudas: adminData.deudas,
+        pagos: adminData.pagos_deudas,
+        saldoByDeudaId,
+      });
+      if (plan.action === 'single-plan' && plan.singleOption) {
+        handleSelectClientExtractOption(plan.singleOption);
+        return;
+      }
+      if (plan.action === 'single-normal' && plan.singleOption) {
+        handleSelectClientExtractOption(plan.singleOption);
+        return;
+      }
+      if (plan.action === 'selector') {
+        setAcreedorExtractoSelectorOpen(true);
+        return;
+      }
+      setAcreedorExtractoMoneda('BS');
+      setAcreedorExtractoOpen(true);
+      scrollAdminToTop();
+    },
+    [adminData.deudas, adminData.pagos_deudas, saldoByDeudaId, handleSelectClientExtractOption]
+  );
+
   const openNewAcreedor = () => {
     setEditingAcreedor(null);
     setAcreedorForm({ Nombre: '', Telefono: '', Observacion: '', Activo: true });
@@ -1580,7 +1660,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
     setAcreedorForm({
       Nombre: acr.Nombre,
       Telefono: acr.Telefono || '',
-      Observacion: acr.Observacion || '',
+      Observacion: cleanTechnicalImportNote(acr.Observacion),
       Activo: acr.Activo,
     });
     setAcreedorError(null);
@@ -1648,11 +1728,18 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
     setAcreedorError(null);
     setPendingVerify(null);
     try {
+      const enteredObs = acreedorForm.Observacion.trim();
+      const preservedObs =
+        editingAcreedor &&
+        !enteredObs &&
+        isTechnicalImportNote(editingAcreedor.Observacion)
+          ? editingAcreedor.Observacion || ''
+          : enteredObs;
       const res = await adminAcreedoresGuardar(token, adminKey, {
         ...(editingId ? { ID: editingId } : {}),
         Nombre: nombreTrim,
         Telefono: acreedorForm.Telefono.trim(),
-        Observacion: acreedorForm.Observacion.trim(),
+        Observacion: preservedObs,
         Activo: acreedorForm.Activo,
       });
       if (!res.success) {
@@ -1890,7 +1977,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
           ? { TasaAnual: tasaAnual, CuotaMensual: cuotaMensual }
           : {}),
         MetodoRecepcion: deudaForm.MetodoRecepcion,
-        Observacion: deudaForm.Observacion.trim(),
+        Observacion: '',
       });
       if (!res.success) {
         if (isAmbiguousWriteResponse(res)) {
@@ -1933,7 +2020,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
           : '1',
       TasaAnual: formatNumber(deuda.TasaAnual, 2),
       CuotaMensual: formatNumber(deuda.CuotaMensual, 2),
-      Detalle: deuda.Detalle || '',
+      Detalle: cleanTechnicalNormalDetail(deuda.Detalle) || deuda.Detalle || '',
       Observacion: deuda.Observacion || '',
     });
     setEditDeudaError(null);
@@ -1945,7 +2032,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
     if (!editingDeuda || editDeudaSaving || pendingVerify?.target === 'editDeuda') return;
 
     const detalle = editDeudaForm.Detalle.trim();
-    const observacion = editDeudaForm.Observacion.trim();
+    const observacion = editingDeuda.Observacion || '';
 
     if (!detalle) {
       setEditDeudaError('Ingrese el detalle del préstamo.');
@@ -2391,7 +2478,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
       const targetFechaReal = pagoForm.FechaReal;
       const targetMetodo = pagoForm.MetodoPago;
       const targetDetalle = pagoForm.Detalle.trim();
-      const targetObs = pagoForm.Observacion.trim();
+      const targetObs = '';
 
       const buildAndShowNormalReceipt = (respObj: Record<string, unknown>) => {
         const syncedMem = getAdminMemoryData();
@@ -2559,7 +2646,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
     const targetFechaReal = pagoForm.FechaReal;
     const targetMetodo = pagoForm.MetodoPago;
     const targetDetalle = pagoForm.Detalle.trim();
-    const targetObs = pagoForm.Observacion.trim();
+    const targetObs = '';
     const currentMode = pagoMode;
 
     const showPlanReceipt = (respObj: Record<string, unknown>) => {
@@ -2749,10 +2836,10 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
         ? p.MetodoPago
         : 'Efectivo') as MetodoPago,
       TipoCambio: p.TipoCambio ? formatExchangeRate(p.TipoCambio) : '1',
-      Detalle: isNormalOp ? resolveCleanPaymentDetail(group.pagos) : p.Detalle || '',
-      Observacion: isNormalOp
-        ? cleanTechnicalNormalObservacion(p.Observacion)
-        : p.Observacion || '',
+      Detalle: isNormalOp
+        ? resolveCleanPaymentDetail(group.pagos)
+        : cleanTechnicalNormalDetail(p.Detalle),
+      Observacion: p.Observacion || '',
     });
     setEditPagoError(null);
     setPendingVerify(null);
@@ -2834,7 +2921,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
           MetodoPago: targetMetodo,
           TipoCambio: tc,
           Detalle: editPagoForm.Detalle.trim(),
-          Observacion: editPagoForm.Observacion.trim(),
+          Observacion: p.Observacion || '',
         });
         if (!res.success) {
           if (isAmbiguousWriteResponse(res)) {
@@ -2888,7 +2975,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
           MetodoPago: targetMetodo,
           TipoCambio: tc,
           Detalle: editPagoForm.Detalle.trim(),
-          Observacion: editPagoForm.Observacion.trim(),
+          Observacion: p.Observacion || '',
         });
         if (!res.success) {
           if (isAmbiguousWriteResponse(res)) {
@@ -3059,11 +3146,8 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
       const currentMode = isPlan ? extractoMode : 'reales';
       onMobileHeaderChange({
         title: 'Extracto de préstamo',
-        subtitle: `${acreedor?.Nombre || 'Cliente'} · ${selectedDeuda.Detalle}`,
-        onBack: () => {
-          setDeudaExtractoOpen(false);
-          scrollAdminToTop();
-        },
+        subtitle: `${acreedor?.Nombre || 'Cliente'} · ${cleanTechnicalNormalDetail(selectedDeuda.Detalle) || selectedDeuda.Detalle}`,
+        onBack: handleCloseDeudaExtracto,
         rightActions: (
           <AdminShareMenuButton
             getDocument={() =>
@@ -3098,11 +3182,21 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
             <button
               type="button"
               onClick={() => mobileHeaderHandlersRef.current.openEditDeuda(selectedDeuda)}
-              className="h-9 w-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center cursor-pointer shrink-0"
-              title="Editar préstamo"
-              aria-label="Editar préstamo"
+              data-edit-plan-btn={isPlan ? 'true' : undefined}
+              className={
+                isPlan
+                  ? 'h-9 w-9 md:w-auto md:px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-black inline-flex items-center justify-center md:gap-1.5 cursor-pointer shrink-0 transition'
+                  : 'h-9 w-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center cursor-pointer shrink-0'
+              }
+              title={isPlan ? 'Editar plan de pago' : 'Editar préstamo'}
+              aria-label={isPlan ? 'Editar plan de pago' : 'Editar préstamo'}
             >
-              <Pencil className="h-4 w-4 text-slate-700" />
+              <Pencil className={`h-4 w-4 shrink-0 ${isPlan ? 'text-black' : 'text-slate-700'}`} />
+              {isPlan && (
+                <span className="hidden md:inline text-xs font-semibold text-black whitespace-nowrap">
+                  Editar plan de pago
+                </span>
+              )}
             </button>
             <AdminShareMenuButton
               getDocument={() =>
@@ -3170,12 +3264,34 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
         },
       });
     } else if (selectedAcreedor) {
+      const mobileExtractPlan = resolveClientExtractOptions({
+        acreedorId: selectedAcreedor.ID,
+        deudas: adminData.deudas,
+        pagos: adminData.pagos_deudas,
+        saldoByDeudaId,
+      });
+      const mobileSinglePlan =
+        mobileExtractPlan.action === 'single-plan' ? mobileExtractPlan.singleOption?.deuda : undefined;
+      const mobileSingleNormalMoneda =
+        mobileExtractPlan.action === 'single-normal'
+          ? mobileExtractPlan.singleOption?.moneda
+          : undefined;
+      const mobileHasPlans = mobileExtractPlan.options.some((o) => o.kind === 'PLAN');
+      const mobileHasNormals = mobileExtractPlan.options.some((o) => o.kind === 'NORMAL');
+      const mobileAccountTypeLabel =
+        mobileHasPlans && mobileHasNormals
+          ? 'Préstamos y planes'
+          : mobileHasPlans
+            ? 'Plan de pago'
+            : 'Préstamos normales';
+
       onMobileHeaderChange({
         title: selectedAcreedor.Nombre,
-        subtitle: `${selectedAcreedor.Activo ? 'Cliente activo' : 'Cliente inactivo'} · Préstamos normales`,
+        subtitle: `${selectedAcreedor.Activo ? 'Cliente activo' : 'Cliente inactivo'} · ${mobileAccountTypeLabel}`,
         onBack: () => {
           setAcreedorPagosOpen(false);
           setAcreedorExtractoOpen(false);
+          setAcreedorExtractoSelectorOpen(false);
           setSelectedAcreedorId(null);
           scrollAdminToTop();
         },
@@ -3192,13 +3308,31 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
             </button>
             <AdminShareMenuButton
               getDocument={() =>
-                mobileHeaderHandlersRef.current.buildAcreedorExtractoDoc(selectedAcreedor)
+                mobileSinglePlan
+                  ? mobileHeaderHandlersRef.current.buildDeudaExtractoDoc(mobileSinglePlan, 'reales')
+                  : mobileHeaderHandlersRef.current.buildAcreedorExtractoDoc(
+                      selectedAcreedor,
+                      mobileSingleNormalMoneda
+                    )
               }
               onPrint={() =>
-                mobileHeaderHandlersRef.current.handlePrintAcreedorExtracto(selectedAcreedor)
+                mobileSinglePlan
+                  ? mobileHeaderHandlersRef.current.handlePrintDeudaExtracto(mobileSinglePlan, 'reales')
+                  : mobileHeaderHandlersRef.current.handlePrintAcreedorExtracto(
+                      selectedAcreedor,
+                      mobileSingleNormalMoneda
+                    )
               }
               onExportExcel={() =>
-                mobileHeaderHandlersRef.current.handleExportAcreedorExtractoExcel(selectedAcreedor)
+                mobileSinglePlan
+                  ? mobileHeaderHandlersRef.current.handleExportDeudaExtractoExcel(
+                      mobileSinglePlan,
+                      'reales'
+                    )
+                  : mobileHeaderHandlersRef.current.handleExportAcreedorExtractoExcel(
+                      selectedAcreedor,
+                      mobileSingleNormalMoneda
+                    )
               }
             />
           </>
@@ -3249,6 +3383,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
     selectedDeuda,
     deudaPagosOpen,
     deudaExtractoOpen,
+    handleCloseDeudaExtracto,
     extractoMode,
     selectedAcreedor,
     acreedorPagosOpen,
@@ -3256,6 +3391,9 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
     acreedorExtractoMoneda,
     currentAcreedorExtractoBounds,
     acreedorById,
+    adminData.deudas,
+    adminData.pagos_deudas,
+    saldoByDeudaId,
     activeSection,
     registroPeriodLabel,
     registroLoading,
@@ -3313,7 +3451,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
           />
 
           <div className={ADMIN_CARD_CLASS + ' overflow-hidden'}>
-            <div className="px-3.5 py-2.5 border-b border-slate-200 flex items-center justify-between gap-2 bg-slate-50/70">
+            <div className="px-3.5 py-2.5 border-b border-slate-200 flex items-center justify-between gap-2 bg-white">
               <span className="text-xs font-bold uppercase tracking-wide text-slate-700">
                 Historial ({groupedPagos.length})
               </span>
@@ -3347,9 +3485,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                         )
                       : 'Pago extraordinario'
                     : resolveCleanPaymentDetail(group.pagos) || 'Pago';
-                  const displayObs = isNormalOp
-                    ? cleanTechnicalNormalObservacion(p.Observacion)
-                    : (p.Observacion || '').trim();
+                  const displayObs = cleanTechnicalImportNote(p.Observacion);
 
                   return (
                     <div
@@ -3449,11 +3585,8 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
         <div className="space-y-3">
           <MobileSubScreenHeader
             title="Extracto de préstamo"
-            subtitle={`${acreedor?.Nombre || 'Cliente'} · ${deuda.Detalle}`}
-            onBack={() => {
-              setDeudaExtractoOpen(false);
-              scrollAdminToTop();
-            }}
+            subtitle={`${acreedor?.Nombre || 'Cliente'} · ${cleanTechnicalNormalDetail(deuda.Detalle) || deuda.Detalle}`}
+            onBack={handleCloseDeudaExtracto}
             rightActions={
               <AdminShareMenuButton
                 getDocument={() => buildDeudaExtractoDoc(deuda, extracto.mode)}
@@ -3494,8 +3627,8 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
             )}
           </div>
 
-          <div className={ADMIN_CARD_CLASS + ' overflow-x-clip'}>
-            <div className="px-3.5 py-2.5 border-b border-slate-200 bg-slate-50/70 rounded-t-2xl grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div className={ADMIN_CARD_CLASS + ' overflow-x-clip bg-white'}>
+            <div className="px-3.5 py-2.5 border-b border-slate-200 bg-white rounded-t-2xl grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               <div>
                 <p className="text-[11px] text-slate-500">Capital inicial</p>
                 <p className="text-sm font-bold text-slate-900 tabular-nums whitespace-nowrap">
@@ -3526,133 +3659,159 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
               </div>
             </div>
 
-            <div className="hidden md:block overflow-x-clip">
-              <table className="w-full text-xs border-separate border-spacing-0">
-                <thead>
-                  <tr className={ADMIN_STICKY_THEAD_ROW_CLASS}>
-                    <th className={`${ADMIN_STICKY_TH_CLASS} py-2 px-3 text-left`}>Fecha</th>
-                    <th className={`${ADMIN_STICKY_TH_CLASS} py-2 px-2.5 text-left`}>Detalle</th>
-                    <th className={`${ADMIN_STICKY_TH_CLASS} py-2 px-2.5 text-right`}>Crédito</th>
-                    <th className={`${ADMIN_STICKY_TH_CLASS} py-2 px-2.5 text-right`}>Pago</th>
-                    <th className={`${ADMIN_STICKY_TH_CLASS} py-2 px-2.5 text-right`}>Interés</th>
-                    <th className={`${ADMIN_STICKY_TH_CLASS} py-2 px-2.5 text-right`}>Capital</th>
-                    <th className={`${ADMIN_STICKY_TH_CLASS} py-2 px-2.5 text-right`}>Saldo</th>
-                    <th className={`${ADMIN_STICKY_TH_CLASS} py-2 px-3 text-center`}>Estado</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {extracto.rows.map((r) => (
-                    <tr
-                      key={r.id}
-                      className={
-                        r.estado === 'Vencido'
-                          ? 'bg-rose-50/70'
-                          : r.isProjected
-                            ? 'bg-slate-50/60 text-slate-600'
-                            : 'hover:bg-slate-50/70'
-                      }
-                    >
-                      <td className="py-2 px-3 tabular-nums whitespace-nowrap text-slate-800">
-                        {formatDateES(r.fecha)}
-                      </td>
-                      <td className="py-2 px-2.5 text-slate-700">{r.detalle}</td>
-                      <td className="py-2 px-2.5 text-right tabular-nums whitespace-nowrap font-semibold text-slate-900">
-                        {r.credito !== null ? formatCurrency(r.credito, deuda.Moneda) : '—'}
-                      </td>
-                      <td className="py-2 px-2.5 text-right tabular-nums whitespace-nowrap font-semibold text-slate-900">
-                        {r.pago !== null ? formatCurrency(r.pago, deuda.Moneda) : '—'}
-                      </td>
-                      <td className="py-2 px-2.5 text-right tabular-nums whitespace-nowrap text-slate-600">
-                        {r.interes !== null ? formatCurrency(r.interes, deuda.Moneda) : '—'}
-                      </td>
-                      <td className="py-2 px-2.5 text-right tabular-nums whitespace-nowrap text-slate-700">
-                        {r.capital !== null ? formatCurrency(r.capital, deuda.Moneda) : '—'}
-                      </td>
-                      <td className="py-2 px-2.5 text-right tabular-nums whitespace-nowrap font-bold text-slate-900">
-                        {formatCurrency(r.saldo, deuda.Moneda)}
-                      </td>
-                      <td className="py-2 px-3 text-center whitespace-nowrap">
-                        <span
-                          className={`font-semibold ${
-                            r.estado === 'Pagado'
-                              ? 'text-[#21633E]'
-                              : r.estado === 'Vencido'
-                                ? 'text-rose-700'
-                                : r.estado === 'Inicial'
-                                  ? 'text-blue-700'
-                                  : 'text-slate-500'
-                          }`}
-                        >
-                          {r.estado}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot className="bg-slate-100 border-t-2 border-slate-300 font-bold text-slate-900">
-                  <tr>
-                    <td className="py-2.5 px-3 rounded-bl-2xl">TOTALES REALES</td>
-                    <td className="py-2.5 px-2.5" />
-                    <td className="py-2.5 px-2.5 text-right tabular-nums whitespace-nowrap">
-                      {formatCurrency(extracto.totalCredito, deuda.Moneda)}
-                    </td>
-                    <td className="py-2.5 px-2.5 text-right tabular-nums whitespace-nowrap">
-                      {formatCurrency(extracto.totalPagadoReal, deuda.Moneda)}
-                    </td>
-                    <td className="py-2.5 px-2.5 text-right tabular-nums whitespace-nowrap text-slate-700">
-                      {formatCurrency(extracto.totalInteresReal, deuda.Moneda)}
-                    </td>
-                    <td className="py-2.5 px-2.5 text-right tabular-nums whitespace-nowrap">
-                      {formatCurrency(extracto.totalCapitalReal, deuda.Moneda)}
-                    </td>
-                    <td className="py-2.5 px-2.5 text-right tabular-nums whitespace-nowrap">
-                      {formatCurrency(extracto.saldoActual, deuda.Moneda)}
-                    </td>
-                    <td className="py-2.5 px-3 rounded-br-2xl" />
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
+            {(() => {
+              const usePlanTotals = extracto.mode === 'completo' && deuda.Modalidad === 'PLAN';
+              const footerPago = usePlanTotals ? extracto.totalPagadoPlan : extracto.totalPagadoReal;
+              const footerInteres = usePlanTotals ? extracto.totalInteresPlan : extracto.totalInteresReal;
+              const footerCapital = usePlanTotals ? extracto.totalCapitalPlan : extracto.totalCapitalReal;
+              const footerSaldo = usePlanTotals ? extracto.saldoFinalProyectado : extracto.saldoActual;
+              const whiteStickyTh =
+                'sticky top-0 z-20 bg-white border-b border-slate-300 shadow-[0_1px_0_#cbd5e1]';
 
-            <div className="md:hidden divide-y divide-slate-100">
-              {extracto.rows.map((r) => (
-                <div
-                  key={r.id}
-                  className={`px-3.5 py-2.5 space-y-1 ${
-                    r.estado === 'Vencido' ? 'bg-rose-50/70' : r.isProjected ? 'bg-slate-50/60' : ''
-                  }`}
-                >
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-xs font-bold text-slate-900 tabular-nums">
-                      {formatDateES(r.fecha)} · {r.detalle}
-                    </span>
-                    <span
-                      className={`text-xs font-bold tabular-nums whitespace-nowrap ${
-                        r.estado === 'Pagado'
-                          ? 'text-[#21633E]'
-                          : r.estado === 'Vencido'
-                            ? 'text-rose-700'
-                            : r.estado === 'Inicial'
-                              ? 'text-blue-700'
-                              : 'text-slate-500'
-                      }`}
-                    >
-                      {r.estado}
-                    </span>
+              return (
+                <>
+                  <div className="hidden md:block overflow-x-clip bg-white">
+                    <table className="w-full text-xs border-separate border-spacing-0 bg-white">
+                      <thead>
+                        <tr className="bg-white border-b border-slate-300 text-[11px] font-semibold uppercase tracking-wider text-slate-700">
+                          <th className={`${whiteStickyTh} py-2 px-3 text-left`}>Fecha</th>
+                          <th className={`${whiteStickyTh} py-2 px-2.5 text-left`}>Detalle</th>
+                          <th className={`${whiteStickyTh} py-2 px-2.5 text-right`}>Crédito</th>
+                          <th className={`${whiteStickyTh} py-2 px-2.5 text-right`}>Pago</th>
+                          <th className={`${whiteStickyTh} py-2 px-2.5 text-right`}>Interés</th>
+                          <th className={`${whiteStickyTh} py-2 px-2.5 text-right`}>Capital</th>
+                          <th className={`${whiteStickyTh} py-2 px-2.5 text-right`}>Saldo</th>
+                          <th className={`${whiteStickyTh} py-2 px-3 text-center`}>Estado</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 bg-white">
+                        {extracto.rows.map((r) => (
+                          <tr
+                            key={r.id}
+                            className={
+                              r.isProjected
+                                ? 'bg-white text-slate-600'
+                                : 'bg-white hover:bg-slate-50/40'
+                            }
+                          >
+                            <td className="py-2 px-3 tabular-nums whitespace-nowrap text-slate-800">
+                              {formatDateES(r.fecha)}
+                            </td>
+                            <td className="py-2 px-2.5 text-slate-700">{r.detalle}</td>
+                            <td className="py-2 px-2.5 text-right tabular-nums whitespace-nowrap font-semibold text-slate-900">
+                              {r.credito !== null ? formatCurrency(r.credito, deuda.Moneda) : '—'}
+                            </td>
+                            <td className="py-2 px-2.5 text-right tabular-nums whitespace-nowrap font-semibold text-slate-900">
+                              {r.pago !== null ? formatCurrency(r.pago, deuda.Moneda) : '—'}
+                            </td>
+                            <td className="py-2 px-2.5 text-right tabular-nums whitespace-nowrap text-slate-600">
+                              {r.interes !== null ? formatCurrency(r.interes, deuda.Moneda) : '—'}
+                            </td>
+                            <td className="py-2 px-2.5 text-right tabular-nums whitespace-nowrap text-slate-700">
+                              {r.capital !== null ? formatCurrency(r.capital, deuda.Moneda) : '—'}
+                            </td>
+                            <td className="py-2 px-2.5 text-right tabular-nums whitespace-nowrap font-bold text-slate-900">
+                              {formatCurrency(r.saldo, deuda.Moneda)}
+                            </td>
+                            <td className="py-2 px-3 text-center whitespace-nowrap">
+                              <span
+                                className={`font-semibold ${
+                                  r.estado === 'Pagado'
+                                    ? 'text-[#21633E]'
+                                    : r.estado === 'Vencido'
+                                      ? 'text-rose-700'
+                                      : r.estado === 'Inicial'
+                                        ? 'text-blue-700'
+                                        : 'text-slate-500'
+                                }`}
+                              >
+                                {r.estado}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot className="bg-white border-t-2 border-slate-800 font-bold text-slate-950">
+                        <tr>
+                          <td className="py-2.5 px-3 rounded-bl-2xl whitespace-nowrap">
+                            {extracto.totalsLabel}
+                          </td>
+                          <td className="py-2.5 px-2.5" />
+                          <td className="py-2.5 px-2.5 text-right tabular-nums whitespace-nowrap">
+                            {formatCurrency(extracto.totalCredito, deuda.Moneda)}
+                          </td>
+                          <td className="py-2.5 px-2.5 text-right tabular-nums whitespace-nowrap">
+                            {formatCurrency(footerPago, deuda.Moneda)}
+                          </td>
+                          <td className="py-2.5 px-2.5 text-right tabular-nums whitespace-nowrap text-slate-700">
+                            {formatCurrency(footerInteres, deuda.Moneda)}
+                          </td>
+                          <td className="py-2.5 px-2.5 text-right tabular-nums whitespace-nowrap">
+                            {formatCurrency(footerCapital, deuda.Moneda)}
+                          </td>
+                          <td className="py-2.5 px-2.5 text-right tabular-nums whitespace-nowrap">
+                            {formatCurrency(footerSaldo, deuda.Moneda)}
+                          </td>
+                          <td className="py-2.5 px-3 rounded-br-2xl" />
+                        </tr>
+                      </tfoot>
+                    </table>
                   </div>
-                  <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 tabular-nums">
-                    <span>
-                      {r.credito !== null
-                        ? `Crédito ${formatCurrency(r.credito, deuda.Moneda)}`
-                        : `Pago ${formatCurrency(r.pago ?? 0, deuda.Moneda)} (Cap ${formatCurrency(r.capital ?? 0, deuda.Moneda)} · Int ${formatCurrency(r.interes ?? 0, deuda.Moneda)})`}
-                    </span>
-                    <span className="font-bold text-slate-900 whitespace-nowrap">
-                      Saldo {formatCurrency(r.saldo, deuda.Moneda)}
-                    </span>
+
+                  <div className="md:hidden divide-y divide-slate-100 bg-white">
+                    {extracto.rows.map((r) => (
+                      <div key={r.id} className="px-3.5 py-2.5 space-y-1 bg-white">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="text-xs font-bold text-slate-900 tabular-nums">
+                            {formatDateES(r.fecha)} · {r.detalle}
+                          </span>
+                          <span
+                            className={`text-xs font-bold tabular-nums whitespace-nowrap ${
+                              r.estado === 'Pagado'
+                                ? 'text-[#21633E]'
+                                : r.estado === 'Vencido'
+                                  ? 'text-rose-700'
+                                  : r.estado === 'Inicial'
+                                    ? 'text-blue-700'
+                                    : 'text-slate-500'
+                            }`}
+                          >
+                            {r.estado}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 tabular-nums">
+                          <span>
+                            {r.credito !== null
+                              ? `Crédito ${formatCurrency(r.credito, deuda.Moneda)}`
+                              : `Pago ${formatCurrency(r.pago ?? 0, deuda.Moneda)} (Cap ${formatCurrency(r.capital ?? 0, deuda.Moneda)} · Int ${formatCurrency(r.interes ?? 0, deuda.Moneda)})`}
+                          </span>
+                          <span className="font-bold text-slate-900 whitespace-nowrap">
+                            Saldo {formatCurrency(r.saldo, deuda.Moneda)}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                    <div className="px-3.5 py-2.5 bg-white border-t-2 border-slate-800 space-y-1 rounded-b-2xl text-xs">
+                      <div className="flex items-baseline justify-between gap-2 font-bold text-slate-950">
+                        <span>{extracto.totalsLabel}</span>
+                        <span className="tabular-nums whitespace-nowrap">
+                          {formatCurrency(footerPago, deuda.Moneda)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-600 tabular-nums">
+                        <span>
+                          Cap {formatCurrency(footerCapital, deuda.Moneda)} · Int{' '}
+                          {formatCurrency(footerInteres, deuda.Moneda)}
+                        </span>
+                        <span className="whitespace-nowrap">
+                          Saldo {formatCurrency(footerSaldo, deuda.Moneda)}
+                        </span>
+                      </div>
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
+                </>
+              );
+            })()}
           </div>
         </div>
       );
@@ -3706,11 +3865,21 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
               <button
                 type="button"
                 onClick={() => openEditDeuda(deuda)}
-                className="h-9 w-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center cursor-pointer shrink-0"
-                title="Editar préstamo"
-                aria-label="Editar préstamo"
+                data-edit-plan-btn={isPlan ? 'true' : undefined}
+                className={
+                  isPlan
+                    ? 'h-9 w-9 md:w-auto md:px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-black inline-flex items-center justify-center md:gap-1.5 cursor-pointer shrink-0 transition'
+                    : 'h-9 w-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center cursor-pointer shrink-0'
+                }
+                title={isPlan ? 'Editar plan de pago' : 'Editar préstamo'}
+                aria-label={isPlan ? 'Editar plan de pago' : 'Editar préstamo'}
               >
-                <Pencil className="h-4 w-4 text-slate-700" />
+                <Pencil className={`h-4 w-4 shrink-0 ${isPlan ? 'text-black' : 'text-slate-700'}`} />
+                {isPlan && (
+                  <span className="hidden md:inline text-xs font-semibold text-black whitespace-nowrap">
+                    Editar plan de pago
+                  </span>
+                )}
               </button>
               <AdminShareMenuButton
                 getDocument={() => (isPlan ? buildPlanDoc(deuda) : buildDeudaExtractoDoc(deuda))}
@@ -3796,9 +3965,9 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
             )}
           </div>
 
-          {deuda.Observacion && deuda.Observacion.trim() !== '' && (
+          {cleanTechnicalImportNote(deuda.Observacion) !== '' && (
             <p className="text-xs text-slate-600 pt-2 border-t border-slate-100">
-              {deuda.Observacion}
+              {cleanTechnicalImportNote(deuda.Observacion)}
             </p>
           )}
 
@@ -3933,20 +4102,20 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
             </div>
 
             {/* Tabla escritorio / tablet (sin overflow-x-auto ni overflow-hidden para no romper sticky) */}
-            <div className="hidden md:block overflow-x-clip">
-              <table className="w-full text-[11px] lg:text-xs border-separate border-spacing-0">
+            <div className="hidden md:block overflow-x-clip bg-white">
+              <table className="w-full text-[11px] lg:text-xs border-separate border-spacing-0 bg-white">
                 <thead>
-                  <tr className={ADMIN_STICKY_THEAD_ROW_CLASS}>
-                    <th className={`${ADMIN_STICKY_TH_CLASS} py-2 px-2 lg:px-3 text-center`}>N°</th>
-                    <th className={`${ADMIN_STICKY_TH_CLASS} py-2 px-2 lg:px-2.5 text-left`}>Fecha programada</th>
-                    <th className={`${ADMIN_STICKY_TH_CLASS} py-2 px-2 lg:px-2.5 text-right`}>Cuota</th>
-                    <th className={`${ADMIN_STICKY_TH_CLASS} py-2 px-2 lg:px-2.5 text-right`}>Interés</th>
-                    <th className={`${ADMIN_STICKY_TH_CLASS} py-2 px-2 lg:px-2.5 text-right`}>Capital</th>
-                    <th className={`${ADMIN_STICKY_TH_CLASS} py-2 px-2 lg:px-2.5 text-right`}>Saldo restante</th>
-                    <th className={`${ADMIN_STICKY_TH_CLASS} py-2 px-2 lg:px-3 text-center`}>Estado</th>
+                  <tr className="bg-white border-b border-slate-300 text-[11px] font-semibold uppercase tracking-wider text-slate-700">
+                    <th className="sticky top-0 z-20 bg-white border-b border-slate-300 shadow-[0_1px_0_#cbd5e1] py-2 px-2 lg:px-3 text-center">N°</th>
+                    <th className="sticky top-0 z-20 bg-white border-b border-slate-300 shadow-[0_1px_0_#cbd5e1] py-2 px-2 lg:px-2.5 text-left">Fecha programada</th>
+                    <th className="sticky top-0 z-20 bg-white border-b border-slate-300 shadow-[0_1px_0_#cbd5e1] py-2 px-2 lg:px-2.5 text-right">Cuota</th>
+                    <th className="sticky top-0 z-20 bg-white border-b border-slate-300 shadow-[0_1px_0_#cbd5e1] py-2 px-2 lg:px-2.5 text-right">Interés</th>
+                    <th className="sticky top-0 z-20 bg-white border-b border-slate-300 shadow-[0_1px_0_#cbd5e1] py-2 px-2 lg:px-2.5 text-right">Capital</th>
+                    <th className="sticky top-0 z-20 bg-white border-b border-slate-300 shadow-[0_1px_0_#cbd5e1] py-2 px-2 lg:px-2.5 text-right">Saldo restante</th>
+                    <th className="sticky top-0 z-20 bg-white border-b border-slate-300 shadow-[0_1px_0_#cbd5e1] py-2 px-2 lg:px-3 text-center">Estado</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100 bg-white">
                   {cuotas.map((c) => {
                     const isPaid = c.Estado === 'PAGADA';
                     const isNext = nextPendingCuota?.ID === c.ID;
@@ -3955,13 +4124,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                     return (
                       <tr
                         key={c.ID}
-                        className={
-                          isOverdue
-                            ? 'bg-rose-50/70'
-                            : isNext
-                              ? 'bg-sky-50/70'
-                              : 'hover:bg-slate-50/60'
-                        }
+                        className="bg-white hover:bg-slate-50/40"
                       >
                         <td className="py-2 px-2 lg:px-3 text-center font-bold text-slate-700 tabular-nums">
                           {c.NumeroCuota}
@@ -3996,7 +4159,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                     );
                   })}
                 </tbody>
-                <tfoot className="bg-slate-100/90 border-t-2 border-slate-300 font-bold text-slate-900">
+                <tfoot className="bg-white border-t-2 border-slate-800 font-bold text-slate-950">
                   <tr>
                     <td className="py-2.5 px-2 lg:px-3 text-center rounded-bl-2xl">TOTAL</td>
                     <td className="py-2.5 px-2 lg:px-2.5 text-slate-600 font-semibold whitespace-nowrap">
@@ -4030,9 +4193,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                 return (
                   <div
                     key={c.ID}
-                    className={`px-3.5 py-2.5 ${
-                      isOverdue ? 'bg-rose-50/70' : isNext ? 'bg-sky-50/65' : ''
-                    }`}
+                    className="px-3.5 py-2.5 bg-white"
                   >
                     <div className="flex items-baseline justify-between gap-2">
                       <span className="text-xs font-bold text-slate-900">
@@ -4075,8 +4236,8 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
               })}
 
               {/* Totales del cronograma en móvil */}
-              <div className="px-3.5 py-2.5 bg-slate-100/85 border-t-2 border-slate-300 space-y-1 rounded-b-2xl text-xs">
-                <div className="flex items-baseline justify-between gap-2 font-bold text-slate-900">
+              <div className="px-3.5 py-2.5 bg-white border-t-2 border-slate-800 space-y-1 rounded-b-2xl text-xs">
+                <div className="flex items-baseline justify-between gap-2 font-bold text-slate-950">
                   <span>TOTAL ({cuotas.length} cuotas)</span>
                   <span className="tabular-nums whitespace-nowrap">
                     {formatCurrency(scheduleSumCuotas, deuda.Moneda)}
@@ -4099,12 +4260,12 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
         {/* Resumen financiero del plan de pago (debajo del cronograma) */}
         {isPlan && (
           <div className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden shadow-xs">
-            <div className="px-3.5 py-2.5 border-b border-slate-200 bg-slate-50/70">
+            <div className="px-3.5 py-2.5 border-b border-slate-200 bg-white">
               <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700">
                 Resumen financiero del plan
               </h3>
             </div>
-            <div className="divide-y divide-slate-100 text-xs sm:text-sm">
+            <div className="divide-y divide-slate-100 text-xs sm:text-sm bg-white">
               <div className="px-3.5 py-2 flex items-center justify-between gap-3">
                 <span className="text-slate-600">Capital inicial del préstamo</span>
                 <span className="font-semibold text-slate-900 tabular-nums whitespace-nowrap">
@@ -4123,7 +4284,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                   {formatCurrency(interesesFuturosPrevistos, deuda.Moneda)}
                 </span>
               </div>
-              <div className="px-3.5 py-2 flex items-center justify-between gap-3 bg-slate-50/50">
+              <div className="px-3.5 py-2 flex items-center justify-between gap-3 bg-white">
                 <span className="font-semibold text-slate-800">Total de intereses del plan</span>
                 <span className="font-bold text-slate-900 tabular-nums whitespace-nowrap">
                   {formatCurrency(totalInteresesPlan, deuda.Moneda)}
@@ -4163,7 +4324,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                   {formatCurrency(totalPendienteConIntereses, deuda.Moneda)}
                 </span>
               </div>
-              <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 bg-slate-100/80 border-t border-slate-200 font-bold">
+              <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 bg-white border-t-2 border-slate-800 font-bold">
                 <span className="text-slate-900">Total previsto a pagar</span>
                 <span className="text-slate-950 tabular-nums whitespace-nowrap">
                   {formatCurrency(totalPrevistoAPagar, deuda.Moneda)}
@@ -4367,8 +4528,8 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
             </div>
           </div>
 
-          <div className={ADMIN_CARD_CLASS + ' overflow-x-clip'}>
-            <div className="px-3.5 py-2.5 border-b border-slate-200 bg-slate-50/70 rounded-t-2xl grid grid-cols-3 gap-2.5">
+          <div className={ADMIN_CARD_CLASS + ' overflow-x-clip bg-white'}>
+            <div className="px-3.5 py-2.5 border-b border-slate-200 bg-white rounded-t-2xl grid grid-cols-3 gap-2.5">
               <div>
                 <p className="text-[11px] text-slate-500">Total préstamos</p>
                 <p className="text-sm font-bold text-[#D20201] tabular-nums whitespace-nowrap">
@@ -4400,25 +4561,25 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
             </div>
 
             {ledger.rows.length === 0 && !ledger.hasPriorMovements ? (
-              <div className="p-8 text-center text-xs text-slate-500">
+              <div className="p-8 text-center text-xs text-slate-500 bg-white">
                 Sin movimientos registrados en {targetMoneda === 'USD' ? 'USD' : 'Bs'} para este periodo.
               </div>
             ) : (
               <>
-                <div className="hidden md:block overflow-x-clip">
-                  <table className="w-full text-xs border-separate border-spacing-0">
+                <div className="hidden md:block overflow-x-clip bg-white">
+                  <table className="w-full text-xs border-separate border-spacing-0 bg-white">
                     <thead>
-                      <tr className={ADMIN_STICKY_THEAD_ROW_CLASS}>
-                        <th className={`${ADMIN_STICKY_TH_CLASS} py-2 px-3 text-left`}>Fecha</th>
-                        <th className={`${ADMIN_STICKY_TH_CLASS} py-2 px-2.5 text-left`}>Detalle</th>
-                        <th className={`${ADMIN_STICKY_TH_CLASS} py-2 px-2.5 text-right`}>Préstamo</th>
-                        <th className={`${ADMIN_STICKY_TH_CLASS} py-2 px-2.5 text-right`}>Devolución</th>
-                        <th className={`${ADMIN_STICKY_TH_CLASS} py-2 px-3 text-right`}>Saldo</th>
+                      <tr className="bg-white border-b border-slate-300 text-[11px] font-semibold uppercase tracking-wider text-slate-700">
+                        <th className="sticky top-0 z-20 bg-white border-b border-slate-300 shadow-[0_1px_0_#cbd5e1] py-2 px-3 text-left">Fecha</th>
+                        <th className="sticky top-0 z-20 bg-white border-b border-slate-300 shadow-[0_1px_0_#cbd5e1] py-2 px-2.5 text-left">Detalle</th>
+                        <th className="sticky top-0 z-20 bg-white border-b border-slate-300 shadow-[0_1px_0_#cbd5e1] py-2 px-2.5 text-right">Préstamo</th>
+                        <th className="sticky top-0 z-20 bg-white border-b border-slate-300 shadow-[0_1px_0_#cbd5e1] py-2 px-2.5 text-right">Devolución</th>
+                        <th className="sticky top-0 z-20 bg-white border-b border-slate-300 shadow-[0_1px_0_#cbd5e1] py-2 px-3 text-right">Saldo</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-slate-100 bg-white">
                       {ledger.hasPriorMovements && Math.abs(ledger.saldoAnterior) > 0.004 && (
-                        <tr className="bg-slate-50/70">
+                        <tr className="bg-white">
                           <td className="py-2 px-3 tabular-nums whitespace-nowrap text-slate-500">
                             {currentAcreedorExtractoBounds.desde
                               ? formatDateES(currentAcreedorExtractoBounds.desde)
@@ -4441,7 +4602,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                         </tr>
                       )}
                       {ledger.rows.map((r) => (
-                        <tr key={r.id} className="hover:bg-slate-50/70">
+                        <tr key={r.id} className="bg-white hover:bg-slate-50/40">
                           <td className="py-2 px-3 tabular-nums whitespace-nowrap text-slate-700">
                             {formatDateES(r.fecha)}
                           </td>
@@ -4468,7 +4629,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                         </tr>
                       ))}
                     </tbody>
-                    <tfoot className="bg-slate-100 border-t-2 border-slate-300 font-bold text-slate-900">
+                    <tfoot className="bg-white border-t-2 border-slate-800 font-bold text-slate-950">
                       <tr>
                         <td className="py-2.5 px-3 rounded-bl-2xl">TOTALES</td>
                         <td className="py-2.5 px-2.5 text-slate-500 font-semibold">
@@ -4492,9 +4653,9 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                   </table>
                 </div>
 
-                <div className="md:hidden divide-y divide-slate-100">
+                <div className="md:hidden divide-y divide-slate-100 bg-white">
                   {ledger.hasPriorMovements && Math.abs(ledger.saldoAnterior) > 0.004 && (
-                    <div className="px-3.5 py-2.5 bg-slate-50/70 flex items-center justify-between gap-2 text-xs">
+                    <div className="px-3.5 py-2.5 bg-white flex items-center justify-between gap-2 text-xs">
                       <span className="font-semibold text-slate-700">Saldo anterior</span>
                       <span
                         className={`font-bold tabular-nums whitespace-nowrap ${
@@ -4508,7 +4669,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                     </div>
                   )}
                   {ledger.rows.map((r) => (
-                    <div key={r.id} className="px-3.5 py-2.5 space-y-0.5">
+                    <div key={r.id} className="px-3.5 py-2.5 space-y-0.5 bg-white">
                       <div className="flex items-baseline justify-between gap-2">
                         <span className="text-xs font-bold text-slate-900 truncate">
                           {r.detalle}
@@ -4535,7 +4696,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                       </div>
                     </div>
                   ))}
-                  <div className="px-3.5 py-2.5 bg-slate-100/85 border-t-2 border-slate-300 rounded-b-2xl text-xs flex items-center justify-between gap-2 font-bold">
+                  <div className="px-3.5 py-2.5 bg-white border-t-2 border-slate-800 rounded-b-2xl text-xs flex items-center justify-between gap-2 font-bold">
                     <span>{isAdvanceFinal ? 'Saldo a favor' : 'Saldo final'}</span>
                     <span
                       className={`tabular-nums whitespace-nowrap ${
@@ -4594,9 +4755,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                   const titleLabel = isNormalOp
                     ? resolveCleanPaymentDetail(group.pagos) || 'Pago'
                     : targetDeuda?.Detalle || p.Detalle || 'Pago';
-                  const displayObs = isNormalOp
-                    ? cleanTechnicalNormalObservacion(p.Observacion)
-                    : (p.Observacion || '').trim();
+                  const displayObs = cleanTechnicalImportNote(p.Observacion);
 
                   return (
                     <div
@@ -4674,14 +4833,37 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
       bal.hasNormalBs || Math.abs(bal.saldoBs) > 0.004 || (!bal.hasNormalUsd && Math.abs(bal.saldoUsd) <= 0.004);
     const showUsdSummary = bal.hasNormalUsd || Math.abs(bal.saldoUsd) > 0.004;
 
+    const clientExtractPlan = resolveClientExtractOptions({
+      acreedorId: acreedor.ID,
+      deudas: adminData.deudas,
+      pagos: adminData.pagos_deudas,
+      saldoByDeudaId,
+    });
+    const singlePlanDeuda =
+      clientExtractPlan.action === 'single-plan' ? clientExtractPlan.singleOption?.deuda : undefined;
+    const singleNormalMoneda =
+      clientExtractPlan.action === 'single-normal'
+        ? clientExtractPlan.singleOption?.moneda
+        : undefined;
+    const hasPlansAcr = clientExtractPlan.options.some((o) => o.kind === 'PLAN');
+    const hasNormalsAcr = clientExtractPlan.options.some((o) => o.kind === 'NORMAL');
+    const accountTypeSubtitle =
+      hasPlansAcr && hasNormalsAcr
+        ? 'Préstamos y planes'
+        : hasPlansAcr
+          ? 'Plan de pago'
+          : 'Préstamos normales';
+    const visibleAcreedorObs = cleanTechnicalImportNote(acreedor.Observacion);
+
     return (
       <div className="space-y-3">
         <MobileSubScreenHeader
           title={acreedor.Nombre}
-          subtitle={`${acreedor.Activo ? 'Cliente activo' : 'Cliente inactivo'} · Préstamos normales`}
+          subtitle={`${acreedor.Activo ? 'Cliente activo' : 'Cliente inactivo'} · ${accountTypeSubtitle}`}
           onBack={() => {
             setAcreedorPagosOpen(false);
             setAcreedorExtractoOpen(false);
+            setAcreedorExtractoSelectorOpen(false);
             setSelectedAcreedorId(null);
             scrollAdminToTop();
           }}
@@ -4697,9 +4879,21 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                 <Pencil className="h-4 w-4 text-slate-700" />
               </button>
               <AdminShareMenuButton
-                getDocument={() => buildAcreedorExtractoDoc(acreedor)}
-                onPrint={() => handlePrintAcreedorExtracto(acreedor)}
-                onExportExcel={() => handleExportAcreedorExtractoExcel(acreedor)}
+                getDocument={() =>
+                  singlePlanDeuda
+                    ? buildDeudaExtractoDoc(singlePlanDeuda, 'reales')
+                    : buildAcreedorExtractoDoc(acreedor, singleNormalMoneda)
+                }
+                onPrint={() =>
+                  singlePlanDeuda
+                    ? handlePrintDeudaExtracto(singlePlanDeuda, 'reales')
+                    : handlePrintAcreedorExtracto(acreedor, singleNormalMoneda)
+                }
+                onExportExcel={() =>
+                  singlePlanDeuda
+                    ? handleExportDeudaExtractoExcel(singlePlanDeuda, 'reales')
+                    : handleExportAcreedorExtractoExcel(acreedor, singleNormalMoneda)
+                }
               />
             </>
           }
@@ -4755,9 +4949,9 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
             )}
           </div>
 
-          {acreedor.Observacion && (
+          {visibleAcreedorObs !== '' && (
             <p className="text-xs text-slate-600 pt-2 border-t border-slate-100">
-              {acreedor.Observacion}
+              {visibleAcreedorObs}
             </p>
           )}
 
@@ -4783,13 +4977,8 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
 
               <button
                 type="button"
-                onClick={() => {
-                  const defaultMoneda: DeudaMoneda =
-                    bal.hasNormalUsd && !bal.hasNormalBs ? 'USD' : 'BS';
-                  setAcreedorExtractoMoneda(defaultMoneda);
-                  setAcreedorExtractoOpen(true);
-                  scrollAdminToTop();
-                }}
+                data-client-extract-btn="true"
+                onClick={() => handleOpenAcreedorExtracto(acreedor)}
                 className={`h-9 px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap touch-manipulation ${ADMIN_BTN_SECONDARY}`}
               >
                 <FileText className="h-4 w-4 shrink-0 text-[#1E40AF]" />
@@ -4847,7 +5036,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                   >
                     <div className="min-w-0">
                       <p className="text-sm font-bold text-slate-900 leading-tight truncate">
-                        {d.Detalle}
+                        {cleanTechnicalNormalDetail(d.Detalle) || d.Detalle}
                       </p>
                       <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums whitespace-nowrap">
                         {formatDateES(d.FechaInicial)}
@@ -4899,9 +5088,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                 const titleLabel = isNormalOp
                   ? resolveCleanPaymentDetail(group.pagos) || 'Pago'
                   : targetDeuda?.Detalle || p.Detalle || 'Pago';
-                const displayObs = isNormalOp
-                  ? cleanTechnicalNormalObservacion(p.Observacion)
-                  : (p.Observacion || '').trim();
+                const displayObs = cleanTechnicalImportNote(p.Observacion);
 
                 return (
                   <div
@@ -5142,11 +5329,18 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
     <div className="space-y-3">
       {/* Sección 1: Planes de pago activos */}
       <div className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden shadow-xs">
-        <div className="px-3.5 py-2 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2">
-          <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
-            PLANES DE PAGO
-          </h3>
-          <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+        <div
+          data-loans-section-header="planes"
+          className="px-3.5 py-2.5 border-b border-[#BFDBFE]/80 bg-[#EAF1FC] flex items-center justify-between gap-2"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-1 h-4 rounded-full bg-[#1D4ED8] shrink-0" aria-hidden="true" />
+            <CalendarClock className="h-3.5 w-3.5 text-[#1D4ED8] shrink-0" />
+            <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#1D4ED8] truncate">
+              PLANES DE PAGO
+            </h3>
+          </div>
+          <span className="text-[11px] font-semibold text-[#1D4ED8] tabular-nums shrink-0">
             {activePlanDebts.length} activo{activePlanDebts.length === 1 ? '' : 's'}
           </span>
         </div>
@@ -5162,34 +5356,35 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
               const nextCuota = getNextPendingCuota(d.ID);
               const nextIso = nextCuota ? normalizeToISODate(nextCuota.FechaProgramada) : '';
               const isOverdue = Boolean(nextIso) && nextIso < todayISO;
+              const cleanDetail = cleanTechnicalNormalDetail(d.Detalle) || d.Detalle;
 
               return (
                 <button
                   key={d.ID}
                   type="button"
+                  data-plan-list-row="true"
                   onClick={() => {
                     setSelectedDeudaId(d.ID);
                     scrollAdminToTop();
                   }}
-                  className="w-full px-3.5 py-2 text-left hover:bg-slate-50 transition flex items-center justify-between gap-2.5 cursor-pointer"
+                  className="w-full px-3.5 py-2.5 bg-white text-left hover:bg-slate-50 transition flex items-center justify-between gap-2.5 cursor-pointer"
                 >
                   <div className="min-w-0">
                     <p className="text-sm font-bold text-slate-900 leading-tight truncate">
                       {acr?.Nombre || 'Cliente'}{' '}
-                      <span className="font-normal text-slate-500">· {d.Detalle}</span>
+                      <span className="font-normal text-slate-500">· {cleanDetail}</span>
                     </p>
-                    <p className="text-[11px] text-slate-500 leading-tight mt-0.5 tabular-nums whitespace-nowrap">
-                      Cuota {formatCurrency(d.CuotaMensual, d.Moneda)} · Tasa{' '}
-                      {formatNumber(d.TasaAnual, 2)}%
-                      {nextCuota && (
+                    <p className="text-[11px] leading-tight mt-0.5 tabular-nums whitespace-nowrap">
+                      {nextCuota ? (
                         <span
-                          className={`ml-1.5 font-semibold ${
+                          className={`font-semibold ${
                             isOverdue ? 'text-[#B91C1C]' : 'text-[#B45309]'
                           }`}
                         >
-                          · {isOverdue ? 'Vencida' : 'Próx.'}{' '}
-                          {formatDateES(nextCuota.FechaProgramada)}
+                          {isOverdue ? 'Vencida' : 'Próx.'} {formatDateES(nextCuota.FechaProgramada)}
                         </span>
+                      ) : (
+                        <span className="text-slate-500">Plan de pago</span>
                       )}
                     </p>
                   </div>
@@ -5200,6 +5395,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                           saldo > 0 ? ADMIN_FIN_TONE.pendingText : ADMIN_FIN_TONE.zeroText
                         }`}
                       >
+                        <span className="font-medium text-slate-500 text-[11px] mr-1">Saldo:</span>
                         {formatCurrency(saldo, d.Moneda)}
                       </p>
                     </div>
@@ -5214,11 +5410,18 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
 
       {/* Sección 2: Préstamos normales activos agrupados por cliente */}
       <div className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden shadow-xs">
-        <div className="px-3.5 py-2 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2">
-          <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
-            PRÉSTAMOS NORMALES
-          </h3>
-          <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+        <div
+          data-loans-section-header="normales"
+          className="px-3.5 py-2.5 border-b border-[#FDE68A]/90 bg-[#FDF0E2] flex items-center justify-between gap-2"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-1 h-4 rounded-full bg-[#B45309] shrink-0" aria-hidden="true" />
+            <Wallet className="h-3.5 w-3.5 text-[#B45309] shrink-0" />
+            <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#B45309] truncate">
+              PRÉSTAMOS NORMALES
+            </h3>
+          </div>
+          <span className="text-[11px] font-semibold text-[#B45309] tabular-nums shrink-0">
             {normalLoanClientGroups.length} cliente
             {normalLoanClientGroups.length === 1 ? '' : 's'}
           </span>
@@ -5404,8 +5607,8 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
       )}
 
       {/* Tarjeta única de resultados (#13, #14) */}
-      <div className={ADMIN_CARD_CLASS + ' overflow-x-clip'}>
-        <div className="px-3.5 py-2.5 border-b border-slate-200 bg-slate-50/70 rounded-t-2xl grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+      <div className={ADMIN_CARD_CLASS + ' overflow-x-clip bg-white'}>
+        <div className="px-3.5 py-2.5 border-b border-slate-200 bg-white rounded-t-2xl grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           <div>
             <p className="text-[11px] text-slate-500">Préstamos (Bs)</p>
             <p
@@ -5559,8 +5762,8 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
 
   // Resumen compacto compartido (Bs + USD + acciones principales simétricas)
   const renderTopSummary = () => (
-    <div className={ADMIN_CARD_CLASS + ' p-3 space-y-2.5'}>
-      <div className="grid grid-cols-2 gap-3 pb-2.5 border-b border-slate-200/80">
+    <div className={ADMIN_CARD_CLASS + ' p-3.5'} data-cxp-summary-card="true">
+      <div className="grid grid-cols-2 gap-3">
         <div>
           <p className="text-[11px] font-medium text-slate-500">
             {globalBalances.saldoBs < -0.004 ? 'Saldo a favor en Bs' : 'Pendiente en Bs'}
@@ -5594,33 +5797,6 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
           </p>
         </div>
       </div>
-
-      <AdminActionTileGrid
-        items={[
-          {
-            id: 'nuevo-cliente',
-            label: 'Nuevo cliente',
-            tone: 'emerald-outline',
-            icon: <UserPlus className="h-4 w-4" />,
-            onClick: openNewAcreedor,
-          },
-          {
-            id: 'nueva-deuda',
-            label: 'Nueva deuda',
-            tone: 'crimson-outline',
-            icon: <Plus className="h-4 w-4" />,
-            onClick: () => openNewDeuda(),
-          },
-          {
-            id: 'registrar-pago',
-            label: 'Registrar pago',
-            tone: 'blue',
-            primary: true,
-            icon: <CreditCard className="h-4 w-4" />,
-            onClick: () => openPaymentModal(),
-          },
-        ]}
-      />
     </div>
   );
 
@@ -5683,8 +5859,62 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
       ) : selectedAcreedor ? (
         renderAcreedorDetail(selectedAcreedor)
       ) : activeSection === 'home' ? (
-        <div className="space-y-3">
+        <div className="space-y-3" data-cxp-home="true">
+          {/* 1. Tarjeta de resumen de saldos */}
           {renderTopSummary()}
+
+          {/* 2. Botón principal rojo institucional a todo el ancho: Registrar pago */}
+          <button
+            type="button"
+            data-submenu-variant="primary"
+            onClick={() => openPaymentModal()}
+            className="group w-full rounded-2xl border border-[#D20201] bg-[#D20201] hover:bg-[#B80201] active:bg-[#9E0101] px-4 py-3.5 text-left shadow-sm transition-all duration-150 flex items-center justify-between gap-3 cursor-pointer touch-manipulation"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="h-10 w-10 rounded-xl bg-white/15 border border-white/25 text-white flex items-center justify-center shrink-0">
+                <CreditCard className="h-5 w-5 text-white" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-white leading-tight truncate">
+                  Registrar pago
+                </p>
+                <p className="text-xs text-white/85 leading-tight mt-0.5 truncate">
+                  Realizar pagos a clientes.
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="h-4 w-4 text-white/90 group-hover:translate-x-0.5 transition-transform shrink-0" />
+          </button>
+
+          {/* 3. Fila de 2 botones secundarios: Nueva deuda y Nuevo cliente */}
+          <div className="grid grid-cols-2 gap-2" data-cxp-secondary-actions="true">
+            <button
+              type="button"
+              onClick={() => openNewDeuda()}
+              className="group h-12 px-3 rounded-2xl border border-slate-200/90 bg-white hover:bg-slate-50/90 hover:border-slate-300 shadow-xs text-left transition flex items-center gap-2.5 cursor-pointer touch-manipulation"
+            >
+              <span className="h-8 w-8 rounded-xl liquid-glass-icon flex items-center justify-center shrink-0">
+                <Plus className="h-4 w-4" />
+              </span>
+              <span className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                Nueva deuda
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={openNewAcreedor}
+              className="group h-12 px-3 rounded-2xl border border-slate-200/90 bg-white hover:bg-slate-50/90 hover:border-slate-300 shadow-xs text-left transition flex items-center gap-2.5 cursor-pointer touch-manipulation"
+            >
+              <span className="h-8 w-8 rounded-xl liquid-glass-icon flex items-center justify-center shrink-0">
+                <UserPlus className="h-4 w-4" />
+              </span>
+              <span className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                Nuevo cliente
+              </span>
+            </button>
+          </div>
+
+          {/* 4. Tarjetas secundarias de navegación */}
           <AdminSubmenuGrid
             items={[
               {
@@ -5692,7 +5922,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                 title: 'Préstamos',
                 meta: `${activePlanDebts.length} plan${activePlanDebts.length === 1 ? '' : 'es'} · ${normalLoanClientGroups.length} cliente${normalLoanClientGroups.length === 1 ? '' : 's'} normales`,
                 icon: <CalendarClock />,
-                iconColorClass: 'text-[#D20201]',
+                variant: 'secondary',
                 onClick: () => {
                   setActiveSection('planes');
                   scrollAdminToTop();
@@ -5703,7 +5933,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                 title: 'Clientes',
                 meta: `${adminData.acreedores.filter((a) => a.Activo).length} activos`,
                 icon: <UserRound />,
-                iconColorClass: 'text-blue-600',
+                variant: 'secondary',
                 onClick: () => {
                   setActiveSection('acreedores');
                   scrollAdminToTop();
@@ -5714,7 +5944,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                 title: 'Registro general',
                 meta: 'Movimientos y extractos',
                 icon: <FileText />,
-                iconColorClass: 'text-emerald-600',
+                variant: 'secondary',
                 onClick: () => {
                   setActiveSection('registro');
                   scrollAdminToTop();
@@ -5754,6 +5984,88 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
           {activeSection === 'registro' && renderRegistroGeneral()}
         </div>
       )}
+
+      {/* ==================== MODAL SELECTOR DE EXTRACTO DE CLIENTE ==================== */}
+      {acreedorExtractoSelectorOpen && selectedAcreedor && (() => {
+        const selectorPlan = resolveClientExtractOptions({
+          acreedorId: selectedAcreedor.ID,
+          deudas: adminData.deudas,
+          pagos: adminData.pagos_deudas,
+          saldoByDeudaId,
+        });
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => setAcreedorExtractoSelectorOpen(false)}
+          >
+            <div
+              data-client-extract-selector="true"
+              className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-4 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-slate-900 truncate">
+                    Seleccionar extracto
+                  </h3>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    {selectedAcreedor.Nombre} · Elija la cuenta o préstamo a consultar
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAcreedorExtractoSelectorOpen(false)}
+                  className="h-8 w-8 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-500 cursor-pointer shrink-0"
+                  aria-label="Cerrar selector de extracto"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="p-3 space-y-2 max-h-[70vh] overflow-y-auto">
+                {selectorPlan.options.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-client-extract-option={opt.kind}
+                    onClick={() => handleSelectClientExtractOption(opt)}
+                    className="w-full px-3.5 py-3 rounded-xl border border-slate-200/90 bg-white hover:bg-slate-50 text-left transition flex items-center justify-between gap-3 cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="h-9 w-9 rounded-xl liquid-glass-icon flex items-center justify-center shrink-0">
+                        {opt.kind === 'PLAN' ? (
+                          <CalendarClock className="h-4 w-4 text-[#1D4ED8]" />
+                        ) : (
+                          <Wallet className="h-4 w-4 text-[#B45309]" />
+                        )}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                          {opt.label}
+                        </p>
+                        <p className="text-[11px] text-slate-500 truncate">{opt.subtitle}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span
+                        className={`text-xs sm:text-sm font-bold tabular-nums whitespace-nowrap ${
+                          opt.saldo < -0.004
+                            ? ADMIN_FIN_TONE.salesText
+                            : opt.saldo > 0.004
+                              ? ADMIN_FIN_TONE.pendingText
+                              : ADMIN_FIN_TONE.zeroText
+                        }`}
+                      >
+                        {formatCurrency(opt.saldo, opt.moneda)}
+                      </span>
+                      <ChevronRight className="h-4 w-4 text-slate-400" />
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ==================== MODAL FILTROS REGISTRO GENERAL (MÓVIL) ==================== */}
       {regFilterModalOpen && (
@@ -6120,42 +6432,26 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                   </div>
                 )}
 
-                <div className={`grid ${deudaForm.Moneda === 'USD' ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'} gap-2.5`}>
-                  {deudaForm.Moneda === 'USD' && (
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Método recepción
-                      </label>
-                      <CustomSelect
-                        value={deudaForm.MetodoRecepcion}
-                        onChange={(val) =>
-                          setDeudaForm((f) => ({
-                            ...f,
-                            MetodoRecepcion: val as MetodoPago,
-                          }))
-                        }
-                        size="md"
-                        ariaLabel="Método de recepción"
-                        sheetTitle="Método de recepción"
-                        options={PAYMENT_METHODS}
-                      />
-                    </div>
-                  )}
+                {deudaForm.Moneda === 'USD' && (
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Observación
+                      Método recepción
                     </label>
-                    <input
-                      type="text"
-                      value={deudaForm.Observacion}
-                      onChange={(e) =>
-                        setDeudaForm((f) => ({ ...f, Observacion: e.target.value }))
+                    <CustomSelect
+                      value={deudaForm.MetodoRecepcion}
+                      onChange={(val) =>
+                        setDeudaForm((f) => ({
+                          ...f,
+                          MetodoRecepcion: val as MetodoPago,
+                        }))
                       }
-                      placeholder="Opcional"
-                      className={`w-full px-3 ${ADMIN_INPUT_CLASS}`}
+                      size="md"
+                      ariaLabel="Método de recepción"
+                      sheetTitle="Método de recepción"
+                      options={PAYMENT_METHODS}
                     />
                   </div>
-                </div>
+                )}
               </div>
 
               {pendingVerify?.target === 'deuda' && (
@@ -6649,35 +6945,19 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                     </div>
                   )}
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Detalle
-                      </label>
-                      <input
-                        type="text"
-                        value={pagoForm.Detalle}
-                        onChange={(e) =>
-                          setPagoForm((f) => ({ ...f, Detalle: e.target.value }))
-                        }
-                        placeholder="Opcional"
-                        className={`w-full px-3 ${ADMIN_INPUT_CLASS}`}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Observación
-                      </label>
-                      <input
-                        type="text"
-                        value={pagoForm.Observacion}
-                        onChange={(e) =>
-                          setPagoForm((f) => ({ ...f, Observacion: e.target.value }))
-                        }
-                        placeholder="Opcional"
-                        className={`w-full px-3 ${ADMIN_INPUT_CLASS}`}
-                      />
-                    </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Detalle
+                    </label>
+                    <input
+                      type="text"
+                      value={pagoForm.Detalle}
+                      onChange={(e) =>
+                        setPagoForm((f) => ({ ...f, Detalle: e.target.value }))
+                      }
+                      placeholder="Opcional"
+                      className={`w-full px-3 ${ADMIN_INPUT_CLASS}`}
+                    />
                   </div>
                 </div>
 
@@ -6986,22 +7266,6 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                     className={`w-full px-3 ${ADMIN_INPUT_CLASS}`}
                   />
                 </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Observación
-                  </label>
-                  <input
-                    type="text"
-                    value={editDeudaForm.Observacion}
-                    onChange={(e) =>
-                      setEditDeudaForm((f) => ({ ...f, Observacion: e.target.value }))
-                    }
-                    placeholder="Opcional"
-                    className={`w-full px-3 ${ADMIN_INPUT_CLASS}`}
-                  />
-                </div>
-
               </div>
 
               {pendingVerify?.target === 'editDeuda' && (
@@ -7078,7 +7342,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                 {canEditImporte && (
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Importe ({editingPagoGroup.moneda === 'USD' ? '$us' : 'Bs'})
+                      Importe ({editingPagoGroup.moneda === 'USD' ? '$' : 'Bs'})
                     </label>
                     <input
                       type="text"
@@ -7178,20 +7442,6 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                     value={editPagoForm.Detalle}
                     onChange={(e) =>
                       setEditPagoForm((f) => ({ ...f, Detalle: e.target.value }))
-                    }
-                    placeholder="Opcional"
-                    className={`w-full px-3 ${ADMIN_INPUT_CLASS}`}
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Observación
-                  </label>
-                  <input
-                    type="text"
-                    value={editPagoForm.Observacion}
-                    onChange={(e) =>
-                      setEditPagoForm((f) => ({ ...f, Observacion: e.target.value }))
                     }
                     placeholder="Opcional"
                     className={`w-full px-3 ${ADMIN_INPUT_CLASS}`}

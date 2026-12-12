@@ -213,6 +213,30 @@ export function getScheduledMonthNameES(
   return MONTH_NAMES_ES[monthIdx] || '';
 }
 
+const TECHNICAL_IMPORT_NOTE_PATTERNS: RegExp[] = [
+  /^Importaci[oó]n\s+hist[oó]rica\b/i,
+  /^Cuenta\s+auxiliar\s+de\s+bonos\s+colectivos\b/i,
+  /^Cuenta\s+auxiliar\b/i,
+  /^Distribuci[oó]n\s+autom[aá]tica\b/i,
+  /^Excedente\s+(?:aplicado|autom[aá]tico)\b/i,
+  /^Anticipo\s+autom[aá]tico\b/i,
+  /^Ajuste\s+hist[oó]rico\b/i,
+  /^Liquidaci[oó]n\s+de\s+centavos\b/i,
+  /^Migraci[oó]n\s+hist[oó]rica\b/i,
+  /^Registro\s+importado\b/i,
+];
+
+/**
+ * Determina si una cadena corresponde a una anotación técnica generada automáticamente
+ * durante importaciones históricas o ajustes internos, para ocultarla en UI y exportaciones
+ * sin modificar el valor almacenado en Google Sheets.
+ */
+export function isTechnicalImportNote(raw?: string | null): boolean {
+  const text = String(raw ?? '').trim();
+  if (!text) return false;
+  return TECHNICAL_IMPORT_NOTE_PATTERNS.some((rx) => rx.test(text));
+}
+
 /**
  * Limpia textos técnicos o automáticos de detalles de pagos/movimientos normales
  * para mostrar únicamente el detalle real ingresado por el usuario.
@@ -237,10 +261,7 @@ export function cleanTechnicalNormalDetail(raw?: string | null): string {
     /^Pago\s+acumulado$/i.test(text) ||
     /^Abono\s+saldo\s+acumulado$/i.test(text) ||
     /^Saldo\s+acumulado$/i.test(text) ||
-    /^Anticipo\s+autom[aá]tico$/i.test(text) ||
-    /^Importaci[oó]n\s+hist[oó]rica/i.test(text) ||
-    /^Ajuste\s+hist[oó]rico/i.test(text) ||
-    /^Liquidaci[oó]n\s+de\s+centavos/i.test(text)
+    isTechnicalImportNote(text)
   ) {
     return '';
   }
@@ -249,21 +270,20 @@ export function cleanTechnicalNormalDetail(raw?: string | null): string {
 }
 
 /**
- * Limpia observaciones técnicas generadas automáticamente (importación histórica, excedentes automáticos, etc.).
+ * Limpia observaciones técnicas generadas automáticamente (importación histórica,
+ * cuenta auxiliar de bonos colectivos, excedentes automáticos, etc.).
+ * NO debe aplicarse a registros de sueldos (donde Observacion guarda conceptos reales).
  */
 export function cleanTechnicalNormalObservacion(raw?: string | null): string {
   const text = String(raw ?? '').trim();
   if (!text) return '';
-  if (
-    /^Importaci[oó]n\s+hist[oó]rica/i.test(text) ||
-    /^Distribuci[oó]n\s+autom[aá]tica/i.test(text) ||
-    /^Excedente\s+(?:aplicado|autom[aá]tico)/i.test(text) ||
-    /^Anticipo\s+autom[aá]tico/i.test(text)
-  ) {
+  if (isTechnicalImportNote(text)) {
     return '';
   }
   return text;
 }
+
+export const cleanTechnicalImportNote = cleanTechnicalNormalObservacion;
 
 /**
  * Resuelve el detalle real escrito por el usuario en un grupo o lista de pagos normales.
@@ -285,6 +305,158 @@ export function isNormalLedgerPago(pago: PagoDeuda, deudaById: Map<string, Deuda
     return linked.Modalidad === 'NORMAL';
   }
   return pago.TipoPago !== 'PROGRAMADO' && pago.TipoPago !== 'EXTRAORDINARIO';
+}
+
+export interface ClientExtractOption {
+  id: string;
+  kind: 'NORMAL' | 'PLAN';
+  moneda: DeudaMoneda;
+  label: string;
+  subtitle: string;
+  saldo: number;
+  deuda?: Deuda;
+}
+
+export interface ResolvedClientExtractPlan {
+  options: ClientExtractOption[];
+  hasNormalBs: boolean;
+  hasNormalUsd: boolean;
+  planDebts: Deuda[];
+  action: 'empty' | 'single-normal' | 'single-plan' | 'selector';
+  singleOption?: ClientExtractOption;
+}
+
+/**
+ * Resuelve todas las cuentas y préstamos independientes de un cliente para el acceso
+ * Clientes -> Extracto, contemplando cuentas normales (Bs y USD) y planes de pago
+ * de manera estrictamente separada y sin mezclar movimientos.
+ */
+export function resolveClientExtractOptions(params: {
+  acreedorId: string;
+  deudas: Deuda[];
+  pagos: PagoDeuda[];
+  saldoByDeudaId?: Map<string, number>;
+}): ResolvedClientExtractPlan {
+  const { acreedorId, deudas, pagos, saldoByDeudaId } = params;
+  const deudaById = new Map(deudas.map((d) => [d.ID, d]));
+
+  const normalBsDeudas = deudas.filter(
+    (d) => d.AcreedorID === acreedorId && d.Modalidad === 'NORMAL' && d.Moneda !== 'USD'
+  );
+  const normalUsdDeudas = deudas.filter(
+    (d) => d.AcreedorID === acreedorId && d.Modalidad === 'NORMAL' && d.Moneda === 'USD'
+  );
+
+  const clientNormalPagos = pagos.filter((p) => {
+    if (!isNormalLedgerPago(p, deudaById)) return false;
+    const linked = p.DeudaID ? deudaById.get(p.DeudaID) : undefined;
+    const resolvedAcr = p.AcreedorID || linked?.AcreedorID || '';
+    return resolvedAcr === acreedorId;
+  });
+
+  const hasNormalBs =
+    normalBsDeudas.length > 0 ||
+    clientNormalPagos.some((p) => {
+      const linked = p.DeudaID ? deudaById.get(p.DeudaID) : undefined;
+      return String(p.Moneda || linked?.Moneda || 'BS').toUpperCase() !== 'USD';
+    });
+
+  const hasNormalUsd =
+    normalUsdDeudas.length > 0 ||
+    clientNormalPagos.some((p) => {
+      const linked = p.DeudaID ? deudaById.get(p.DeudaID) : undefined;
+      return String(p.Moneda || linked?.Moneda || 'BS').toUpperCase() === 'USD';
+    });
+
+  const planDebts = deudas
+    .filter((d) => d.AcreedorID === acreedorId && d.Modalidad === 'PLAN')
+    .sort((a, b) => {
+      if (a.Estado !== b.Estado) return a.Estado === 'ACTIVA' ? -1 : 1;
+      return normalizeToISODate(b.FechaInicial).localeCompare(normalizeToISODate(a.FechaInicial));
+    });
+
+  const options: ClientExtractOption[] = [];
+
+  if (hasNormalBs) {
+    const ledgerBs = buildNormalClientLedger({
+      acreedorId,
+      moneda: 'BS',
+      deudas,
+      pagos,
+    });
+    options.push({
+      id: 'normal-BS',
+      kind: 'NORMAL',
+      moneda: 'BS',
+      label: 'Cuenta normal en Bs',
+      subtitle: `${ledgerBs.rows.length} movimiento${ledgerBs.rows.length === 1 ? '' : 's'}`,
+      saldo: ledgerBs.saldoFinal,
+    });
+  }
+
+  if (hasNormalUsd) {
+    const ledgerUsd = buildNormalClientLedger({
+      acreedorId,
+      moneda: 'USD',
+      deudas,
+      pagos,
+    });
+    options.push({
+      id: 'normal-USD',
+      kind: 'NORMAL',
+      moneda: 'USD',
+      label: 'Cuenta normal en USD ($)',
+      subtitle: `${ledgerUsd.rows.length} movimiento${ledgerUsd.rows.length === 1 ? '' : 's'}`,
+      saldo: ledgerUsd.saldoFinal,
+    });
+  }
+
+  for (const plan of planDebts) {
+    let saldoPlan: number;
+    if (saldoByDeudaId && saldoByDeudaId.has(plan.ID)) {
+      saldoPlan = round2(saldoByDeudaId.get(plan.ID) ?? 0);
+    } else {
+      const planPagos = pagos.filter((p) => p.DeudaID === plan.ID);
+      const capPagado = planPagos.reduce(
+        (s, p) => s + (Number(p.Capital) > 0 ? Number(p.Capital) : Number(p.ImportePago) || 0),
+        0
+      );
+      saldoPlan = round2(Math.max(0, (Number(plan.CapitalInicial) || 0) - capPagado));
+    }
+
+    const detailLabel = cleanTechnicalNormalDetail(plan.Detalle) || plan.Detalle || 'Plan de pago';
+    options.push({
+      id: `plan-${plan.ID}`,
+      kind: 'PLAN',
+      moneda: plan.Moneda === 'USD' ? 'USD' : 'BS',
+      label: detailLabel,
+      subtitle: `Plan de pago · ${plan.Estado === 'CANCELADA' ? 'Cancelada' : 'Activa'}`,
+      saldo: saldoPlan,
+      deuda: plan,
+    });
+  }
+
+  if (options.length === 0) {
+    return { options, hasNormalBs, hasNormalUsd, planDebts, action: 'empty' };
+  }
+  if (options.length === 1) {
+    const only = options[0];
+    return {
+      options,
+      hasNormalBs,
+      hasNormalUsd,
+      planDebts,
+      action: only.kind === 'PLAN' ? 'single-plan' : 'single-normal',
+      singleOption: only,
+    };
+  }
+  return {
+    options,
+    hasNormalBs,
+    hasNormalUsd,
+    planDebts,
+    action: 'selector',
+  };
 }
 
 export interface ClientAccountSummary {
@@ -855,7 +1027,7 @@ export function buildLocalRegistroGeneralRawRows(params: {
       Fecha: toCalendarISO(d.FechaInicial) || d.FechaInicial,
       DeudaID: d.ID,
       Nombre: acreedorNameById.get(d.AcreedorID) || 'Cliente',
-      Detalle: d.Detalle || 'Préstamo',
+      Detalle: cleanTechnicalNormalDetail(d.Detalle) || (d.Modalidad === 'PLAN' ? 'Plan de pagos' : 'Préstamo'),
       Metodo: String(d.MetodoRecepcion || ''),
       Moneda: d.Moneda,
       TC: tc,
@@ -879,8 +1051,8 @@ export function buildLocalRegistroGeneralRawRows(params: {
       GrupoPagoID: p.GrupoPagoID,
       Nombre: acreedorNameById.get(resolvedAcreedorId) || 'Cliente',
       Detalle:
-        p.Detalle?.trim() ||
-        (p.GrupoPagoID ? 'Pago acumulado' : deuda?.Detalle || 'Pago de deuda'),
+        cleanTechnicalNormalDetail(p.Detalle) ||
+        (p.GrupoPagoID ? 'Pago acumulado' : cleanTechnicalNormalDetail(deuda?.Detalle) || 'Pago de deuda'),
       Metodo: String(p.MetodoPago || ''),
       Moneda: p.Moneda,
       TC: tc,
@@ -910,12 +1082,17 @@ export interface DeudaExtractoRow {
 
 export interface DeudaExtractoData {
   mode: 'reales' | 'completo';
+  totalsLabel: 'TOTALES REALES' | 'TOTALES DEL PLAN';
   rows: DeudaExtractoRow[];
   totalCredito: number;
   totalPagadoReal: number;
   totalInteresReal: number;
   totalCapitalReal: number;
   saldoActual: number;
+  totalPagadoPlan: number;
+  totalInteresPlan: number;
+  totalCapitalPlan: number;
+  saldoFinalProyectado: number;
 }
 
 /**
@@ -956,7 +1133,7 @@ export function buildDeudaExtracto(params: {
     {
       id: `init-${deuda.ID}`,
       fecha: deuda.FechaInicial,
-      detalle: deuda.Detalle?.trim() || 'Préstamo inicial',
+      detalle: cleanTechnicalNormalDetail(deuda.Detalle) || 'Préstamo inicial',
       recibo: deuda.NumeroRecibo || '—',
       credito: capInicial,
       pago: null,
@@ -994,6 +1171,7 @@ export function buildDeudaExtracto(params: {
       p.TipoPago !== 'EXTRAORDINARIO' &&
       !p.GrupoPagoID;
 
+    const cleanPagoDetalle = cleanTechnicalNormalDetail(p.Detalle);
     let rowDetalle: string;
     if (isMonthlyInstallment) {
       const scheduledMonth = getScheduledMonthNameES(
@@ -1001,10 +1179,10 @@ export function buildDeudaExtracto(params: {
       );
       rowDetalle =
         scheduledMonth ||
-        p.Detalle?.trim() ||
+        cleanPagoDetalle ||
         (matchedCuota ? `Cuota #${matchedCuota.NumeroCuota}` : 'Cuota mensual');
-    } else if (p.Detalle && p.Detalle.trim() !== '') {
-      rowDetalle = p.Detalle.trim();
+    } else if (cleanPagoDetalle) {
+      rowDetalle = cleanPagoDetalle;
     } else if (Boolean(p.GrupoPagoID) || p.TipoPago === 'ACUMULADO') {
       rowDetalle = 'Pago acumulado';
     } else if (p.TipoPago === 'EXTRAORDINARIO') {
@@ -1029,6 +1207,10 @@ export function buildDeudaExtracto(params: {
   }
 
   const saldoActual = runningSaldo;
+  let pendingPagoTotal = 0;
+  let pendingInteresTotal = 0;
+  let pendingCapitalTotal = 0;
+  let saldoFinalProyectado = saldoActual;
 
   if (mode === 'completo' && deuda.Modalidad === 'PLAN') {
     const pendingCuotas = cuotas
@@ -1039,30 +1221,47 @@ export function buildDeudaExtracto(params: {
       const isoProg = normalizeToISODate(c.FechaProgramada);
       const isOverdue = Boolean(isoProg) && isoProg < todayISO;
       const scheduledMonth = getScheduledMonthNameES(c.FechaProgramada);
+      const pagoPrev = round2(Number(c.PagoPrevisto) || 0);
+      const intPrev = round2(Number(c.InteresPrevisto) || 0);
+      const capPrev = round2(Number(c.CapitalPrevisto) || 0);
+      const saldoPrev = round2(Number(c.SaldoPrevisto) || 0);
+
+      pendingPagoTotal = round2(pendingPagoTotal + pagoPrev);
+      pendingInteresTotal = round2(pendingInteresTotal + intPrev);
+      pendingCapitalTotal = round2(pendingCapitalTotal + capPrev);
+      saldoFinalProyectado = saldoPrev;
+
       rows.push({
         id: `cuota-${c.ID}`,
         fecha: c.FechaProgramada,
         detalle: scheduledMonth || `Cuota #${c.NumeroCuota}`,
         recibo: `Cuota #${c.NumeroCuota}`,
         credito: null,
-        pago: round2(Number(c.PagoPrevisto) || 0),
-        interes: round2(Number(c.InteresPrevisto) || 0),
-        capital: round2(Number(c.CapitalPrevisto) || 0),
-        saldo: round2(Number(c.SaldoPrevisto) || 0),
+        pago: pagoPrev,
+        interes: intPrev,
+        capital: capPrev,
+        saldo: saldoPrev,
         estado: isOverdue ? 'Vencido' : 'Pendiente',
         isProjected: true,
       });
     }
   }
 
+  const isPlanCompleteMode = mode === 'completo' && deuda.Modalidad === 'PLAN';
+
   return {
     mode,
+    totalsLabel: isPlanCompleteMode ? 'TOTALES DEL PLAN' : 'TOTALES REALES',
     rows,
     totalCredito: capInicial,
     totalPagadoReal,
     totalInteresReal,
     totalCapitalReal,
     saldoActual,
+    totalPagadoPlan: round2(totalPagadoReal + pendingPagoTotal),
+    totalInteresPlan: round2(totalInteresReal + pendingInteresTotal),
+    totalCapitalPlan: round2(totalCapitalReal + pendingCapitalTotal),
+    saldoFinalProyectado,
   };
 }
 
@@ -1216,9 +1415,10 @@ export function enrichAndGroupRegistroGeneral(params: {
       groupIdxMap.set(row.grupoPagoId, collapsed.length);
     }
     const matchedDeuda = row.prestamoOriginal > 0;
+    const cleaned = cleanTechnicalNormalDetail(row.detalle);
     const normalizedDetalle = matchedDeuda
-      ? row.detalle
-      : cleanTechnicalNormalDetail(row.detalle) || row.detalle;
+      ? cleaned || 'Préstamo'
+      : cleaned || 'Pago';
     collapsed.push({ ...row, detalle: normalizedDetalle });
   }
 
@@ -1495,7 +1695,7 @@ export function buildCuentasPorPagarReportData(params: {
     const capital = round2(Number(d.CapitalInicial) || 0);
     const tc = Number(d.TipoCambioInicial) || 1;
     const detalle =
-      (d.Detalle || '').trim() || (isPlan ? 'Préstamo con plan de pagos' : 'Préstamo');
+      cleanTechnicalNormalDetail(d.Detalle) || (isPlan ? 'Préstamo con plan de pagos' : 'Préstamo');
 
     events.push({
       id: `DEUDA:${d.ID}`,
@@ -1628,9 +1828,9 @@ export function buildCuentasPorPagarReportData(params: {
     const capitalAplicado =
       rawCapital > 0 || interes > 0 ? rawCapital : importe;
     const tc = Number(p.TipoCambio) || 1;
-    const planDetalle = (linkedDeuda?.Detalle || '').trim() || 'Plan de pagos';
+    const planDetalle = cleanTechnicalNormalDetail(linkedDeuda?.Detalle) || 'Plan de pagos';
     const detalle =
-      (p.Detalle || '').trim() ||
+      cleanTechnicalNormalDetail(p.Detalle) ||
       (p.TipoPago === 'EXTRAORDINARIO'
         ? `${planDetalle} — Pago extraordinario`
         : `${planDetalle} — Pago de cuota`);

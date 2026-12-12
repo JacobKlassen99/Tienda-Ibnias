@@ -68,6 +68,7 @@ import {
 } from '../hooks/useBackNavigation';
 import { OFFICIAL_LOGO_URL } from '../utils/brandAssets';
 import { useAntiAutofillPassword } from '../hooks/useAntiAutofillPassword';
+import { countPendingAuditAdjustments } from '../utils/historialPostCierreHelpers';
 
 interface AdminViewProps {
   token: string;
@@ -125,56 +126,56 @@ export const ADMIN_MENU_ITEMS: AdminMenuItem[] = [
     id: 'cuentas_por_pagar',
     label: 'Cuentas por pagar',
     icon: Landmark,
-    iconBadgeClass: 'bg-[#E0F2FE] text-[#087EA4]',
+    iconBadgeClass: 'liquid-glass-icon',
     group: 'gestion',
   },
   {
     id: 'sueldos',
     label: 'Sueldos',
     icon: Users,
-    iconBadgeClass: 'bg-[#D1FAE5] text-[#059669]',
+    iconBadgeClass: 'liquid-glass-icon',
     group: 'gestion',
   },
   {
     id: 'ventas_utilidades',
     label: 'Ventas y utilidades',
     icon: TrendingUp,
-    iconBadgeClass: 'bg-[#FEF3C7] text-[#B45309]',
+    iconBadgeClass: 'liquid-glass-icon',
     group: 'gestion',
   },
   {
     id: 'reportes_administrativos',
-    label: 'Reportes administrativos',
+    label: 'Reportes',
     icon: FileBarChart2,
-    iconBadgeClass: 'bg-[#F3E8FF] text-[#9333EA]',
+    iconBadgeClass: 'liquid-glass-icon',
     group: 'gestion',
   },
   {
     id: 'cierre_mensual',
     label: 'Cierre mensual',
     icon: CalendarClock,
-    iconBadgeClass: 'bg-[#FFEDD5] text-[#EA580C]',
+    iconBadgeClass: 'liquid-glass-icon',
     group: 'control',
   },
   {
     id: 'historial_post_cierre',
-    label: 'Historial posterior al cierre',
+    label: 'Ajustes al cierre',
     icon: History,
-    iconBadgeClass: 'bg-[#E0E7FF] text-[#4F46E5]',
+    iconBadgeClass: 'liquid-glass-icon',
     group: 'control',
   },
   {
     id: 'passwords',
     label: 'Contraseñas',
     icon: KeyRound,
-    iconBadgeClass: 'bg-[#DBEAFE] text-[#2563EB]',
+    iconBadgeClass: 'liquid-glass-icon',
     group: 'configuracion',
   },
   {
     id: 'base_datos_sync',
     label: 'Base de datos',
     icon: Database,
-    iconBadgeClass: 'bg-[#CCFBF1] text-[#0D9488]',
+    iconBadgeClass: 'liquid-glass-icon',
     group: 'configuracion',
   },
 ];
@@ -269,6 +270,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
   // Print / PDF modal document
   const [printDoc, setPrintDoc] = useState<PrintableDocument | null>(null);
+
+  // Ajustes posteriores al cierre pendientes de contabilizar (excluye cierres y reaperturas normales)
+  const pendingAjustesCount = useMemo(
+    () => countPendingAuditAdjustments(postClosingHistory),
+    [postClosingHistory]
+  );
 
   // User Password Change Form
   const [userNewPass, setUserNewPass] = useState('');
@@ -650,10 +657,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
       }
       case 'historial_post_cierre': {
         if (cierresLoading && postClosingHistory.length === 0) return 'Cargando...';
-        const pendingCount = postClosingHistory.filter((i) => !i.Contabilizado).length;
-        return pendingCount > 0
-          ? `${pendingCount} pendiente(s) de revisión`
-          : `${postClosingHistory.length} evento(s)`;
+        return pendingAjustesCount > 0
+          ? `${pendingAjustesCount} pendiente${pendingAjustesCount === 1 ? '' : 's'} de contabilizar`
+          : 'Sin ajustes pendientes';
       }
       case 'passwords':
         return 'Usuario y administrador';
@@ -833,6 +839,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           loading={cierresLoading}
           acreedores={adminData.acreedores}
           deudas={adminData.deudas}
+          pagosDeudas={adminData.pagos_deudas}
           trabajadores={adminData.trabajadores}
           onRefresh={onRefreshCierres}
           onMarkContabilizado={onMarkPostClosingAccounted}
@@ -846,8 +853,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
           {/* 1. Contraseña de usuario */}
           <div className="glass-panel rounded-2xl p-4 sm:p-5">
             <div className="flex items-center gap-3 pb-3 border-b border-slate-200/70">
-              <div className="h-9 w-9 rounded-xl bg-[#DBEAFE] text-[#2563EB] flex items-center justify-center shrink-0">
-                <UserRoundCheck className="h-4 w-4" strokeWidth={2} />
+              <div className="h-9 w-9 rounded-xl liquid-glass-icon flex items-center justify-center shrink-0">
+                <UserRoundCheck className="h-[18px] w-[18px]" strokeWidth={1.85} />
               </div>
               <div>
                 <h2 className="text-sm sm:text-base font-bold text-slate-900">
@@ -943,8 +950,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
           {/* 2. Contraseña de administrador */}
           <div className="glass-panel rounded-2xl p-4 sm:p-5">
             <div className="flex items-center gap-3 pb-3 border-b border-slate-200/70">
-              <div className="h-9 w-9 rounded-xl bg-[#FFF2F2] text-[#D20201] flex items-center justify-center shrink-0">
-                <KeyRound className="h-4 w-4" strokeWidth={2} />
+              <div className="h-9 w-9 rounded-xl liquid-glass-icon flex items-center justify-center shrink-0">
+                <KeyRound className="h-[18px] w-[18px]" strokeWidth={1.85} />
               </div>
               <div>
                 <h2 className="text-sm sm:text-base font-bold text-slate-900">
@@ -1411,6 +1418,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       {section.items.map((item) => {
                         const Icon = item.icon;
                         const active = desktopSection === item.id;
+                        const showPendingBadge =
+                          item.id === 'historial_post_cierre' && pendingAjustesCount > 0;
                         return (
                           <button
                             key={item.id}
@@ -1423,17 +1432,28 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             }`}
                           >
                             <div
-                              className={`h-8 w-8 rounded-lg flex items-center justify-center shrink-0 ${item.iconBadgeClass}`}
+                              className={`h-8 w-8 rounded-xl flex items-center justify-center shrink-0 ${
+                                active ? 'liquid-glass-icon-active' : item.iconBadgeClass
+                              }`}
                             >
-                              <Icon className="h-4 w-4" strokeWidth={2} />
+                              <Icon className="h-4 w-4" strokeWidth={1.85} />
                             </div>
                             <span
-                              className={`text-[13px] font-semibold leading-snug ${
+                              className={`flex-1 min-w-0 text-[13px] font-semibold leading-snug ${
                                 active ? 'text-[#D20201]' : 'text-slate-900'
                               }`}
                             >
                               {item.label}
                             </span>
+                            {showPendingBadge && (
+                              <span
+                                data-pending-ajustes-badge="desktop"
+                                className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-md bg-amber-100 text-amber-800 border border-amber-300/90 text-[11px] font-bold tabular-nums shrink-0"
+                                aria-label={`${pendingAjustesCount} ajuste${pendingAjustesCount === 1 ? '' : 's'} pendiente${pendingAjustesCount === 1 ? '' : 's'}`}
+                              >
+                                {pendingAjustesCount}
+                              </span>
+                            )}
                           </button>
                         );
                       })}
@@ -1497,6 +1517,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       <div className="glass-panel rounded-2xl divide-y divide-slate-200/70 overflow-hidden">
                         {section.items.map((item) => {
                           const Icon = item.icon;
+                          const showPendingBadge =
+                            item.id === 'historial_post_cierre' && pendingAjustesCount > 0;
                           return (
                             <button
                               key={item.id}
@@ -1505,9 +1527,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
                               className="w-full flex items-center gap-3 px-3.5 py-3 text-left hover:bg-slate-50/70 active:bg-slate-100/80 transition touch-manipulation cursor-pointer min-h-[56px]"
                             >
                               <div
-                                className={`h-8 w-8 rounded-lg flex items-center justify-center shrink-0 ${item.iconBadgeClass}`}
+                                className={`h-8 w-8 rounded-xl flex items-center justify-center shrink-0 ${item.iconBadgeClass}`}
                               >
-                                <Icon className="h-4 w-4" strokeWidth={2} />
+                                <Icon className="h-4 w-4" strokeWidth={1.85} />
                               </div>
                               <div className="flex-1 min-w-0">
                                 <span className="block text-sm font-bold text-slate-900 leading-snug">
@@ -1517,6 +1539,15 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                   {getSectionMeta(item.id)}
                                 </span>
                               </div>
+                              {showPendingBadge && (
+                                <span
+                                  data-pending-ajustes-badge="mobile"
+                                  className="inline-flex items-center justify-center min-w-[22px] h-5 px-1.5 rounded-md bg-amber-100 text-amber-800 border border-amber-300/90 text-[11px] font-bold tabular-nums shrink-0"
+                                  aria-label={`${pendingAjustesCount} ajuste${pendingAjustesCount === 1 ? '' : 's'} pendiente${pendingAjustesCount === 1 ? '' : 's'}`}
+                                >
+                                  {pendingAjustesCount}
+                                </span>
+                              )}
                               <ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
                             </button>
                           );

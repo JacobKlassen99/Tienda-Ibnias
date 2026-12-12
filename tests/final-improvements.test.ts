@@ -431,7 +431,8 @@ describe('3. Historial de modificaciones posteriores al cierre (legible, sin [ob
     assert.ok(html.includes('Cuentas por pagar'));
     assert.ok(html.includes('Importación histórica'));
     assert.ok(html.includes('Pendiente'));
-    assert.ok(html.includes('Marcar contabilizado'));
+    assert.ok(html.includes('Confirmar contabilización'));
+    assert.ok(!html.includes('Marcar contabilizado'));
     assert.ok(!html.includes('[object Object]'));
     assert.ok(!html.includes('admin.deudas'));
     assert.ok(!html.includes('IMPORTACION_HISTORICA'));

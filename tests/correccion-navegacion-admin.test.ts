@@ -321,7 +321,7 @@ describe('11–16. Paleta semántica, valores iniciales de Registrar pago / Nuev
         onErrorToast: () => {},
       })
     );
-    assert.match(ventasHtml, /Registrar mes/);
+    assert.match(ventasHtml, /Registro mensual/);
     assert.doesNotMatch(ventasHtml, /Registrar ahora/);
 
     const sueldosHtml = renderToStaticMarkup(
@@ -366,7 +366,7 @@ describe('11–16. Paleta semántica, valores iniciales de Registrar pago / Nuev
         onMarkContabilizado: async () => {},
       })
     );
-    const histRefreshMatches = histHtml.match(/title="Actualizar historial"/g) || [];
+    const histRefreshMatches = histHtml.match(/title="Actualizar ajustes al cierre"/g) || [];
     assert.equal(histRefreshMatches.length, 1, 'HistorialPostCierre solo debe tener Actualizar en el encabezado');
   });
 });

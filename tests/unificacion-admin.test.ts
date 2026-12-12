@@ -183,7 +183,7 @@ describe('1. Encabezados fijos opacos en pantallas y tablas', () => {
 });
 
 describe('2. Botón unificado Compartir (Imprimir, Guardar PDF, Guardar PNG, Exportar Excel, WhatsApp)', () => {
-  it('AdminShareMenuButton renderiza botón blanco con icono institucional rojo Share2 y sin texto visible', () => {
+  it('AdminShareMenuButton renderiza botón blanco con icono institucional rojo Share2 y texto adaptable Imprimir / Compartir', () => {
     const html = renderToStaticMarkup(
       React.createElement(AdminShareMenuButton, {
         onPrint: () => {},
@@ -195,8 +195,7 @@ describe('2. Botón unificado Compartir (Imprimir, Guardar PDF, Guardar PNG, Exp
     assert.match(html, /bg-white/);
     assert.match(html, /border-slate-200/);
     assert.match(html, /text-\[#D20201\]/);
-    assert.doesNotMatch(html, />Compartir</);
-    assert.doesNotMatch(html, />Imprimir</);
+    assert.match(html, /hidden md:inline[^>]*>Imprimir \/ Compartir<\/span>/);
     assert.doesNotMatch(html, />Excel</);
   });
 
@@ -264,7 +263,8 @@ describe('3, 4 y 6. Unificación de fichas de préstamos, iconos y nombres de cl
     assert.match(html, /data-loan-summary-card="plan"/);
     assert.match(html, /BANCO MERCANTIL/);
     assert.match(html, /Crédito hipotecario · Plan de pago/);
-    assert.match(html, /title="Editar préstamo"/);
+    assert.match(html, /title="Editar plan de pago"/);
+    assert.match(html, /Editar plan de pago/);
     assert.match(html, /data-admin-share-button="true"/);
     assert.match(html, /Pagar cuota #1/);
     assert.match(html, /Pago extra/);
@@ -275,7 +275,7 @@ describe('3, 4 y 6. Unificación de fichas de préstamos, iconos y nombres de cl
   it('Ficha de préstamos normales por cliente comparte estructura de 4 acciones con Extracto azul, Pagos violeta, Nueva deuda rojo y Pagar azul oscuro', () => {
     const src = readSource('src/components/admin/CuentasPorPagarModule.tsx');
     assert.match(src, /data-loan-summary-card="normal-client"/);
-    assert.match(src, /'Cliente activo' : 'Cliente inactivo'\} · Préstamos normales/);
+    assert.match(src, /'Cliente activo' : 'Cliente inactivo'\} · \$\{accountTypeSubtitle\}/);
     assert.match(src, /acreedorPagosOpen/);
     assert.match(src, /<FileText className="h-4 w-4 shrink-0 text-\[#1E40AF\]" \/>/);
     assert.match(src, /<History className="h-4 w-4 shrink-0 text-violet-600" \/>/);
@@ -386,29 +386,16 @@ describe('7 y 8. Menú lateral reorganizado en 3 grupos e iconos/colores exactos
       'Cuentas por pagar',
       'Sueldos',
       'Ventas y utilidades',
-      'Reportes administrativos',
+      'Reportes',
     ]);
-    assert.deepEqual(control, ['Cierre mensual', 'Historial posterior al cierre']);
+    assert.deepEqual(control, ['Cierre mensual', 'Ajustes al cierre']);
     assert.deepEqual(config, ['Contraseñas', 'Base de datos']);
   });
 
-  it('Aplica los colores hexadecimales exactos y KeyRound para Contraseñas consolidado', () => {
-    const byId = new Map(ADMIN_MENU_ITEMS.map((item) => [item.id, item]));
-
-    assert.equal(byId.get('cuentas_por_pagar')?.iconBadgeClass, 'bg-[#E0F2FE] text-[#087EA4]');
-    assert.equal(byId.get('sueldos')?.iconBadgeClass, 'bg-[#D1FAE5] text-[#059669]');
-    assert.equal(byId.get('ventas_utilidades')?.iconBadgeClass, 'bg-[#FEF3C7] text-[#B45309]');
-    assert.equal(
-      byId.get('reportes_administrativos')?.iconBadgeClass,
-      'bg-[#F3E8FF] text-[#9333EA]'
-    );
-    assert.equal(byId.get('cierre_mensual')?.iconBadgeClass, 'bg-[#FFEDD5] text-[#EA580C]');
-    assert.equal(
-      byId.get('historial_post_cierre')?.iconBadgeClass,
-      'bg-[#E0E7FF] text-[#4F46E5]'
-    );
-    assert.equal(byId.get('passwords')?.iconBadgeClass, 'bg-[#DBEAFE] text-[#2563EB]');
-    assert.equal(byId.get('base_datos_sync')?.iconBadgeClass, 'bg-[#CCFBF1] text-[#0D9488]');
+  it('Aplica Liquid Glass neutro uniforme y KeyRound para Contraseñas consolidado', () => {
+    for (const item of ADMIN_MENU_ITEMS) {
+      assert.equal(item.iconBadgeClass, 'liquid-glass-icon');
+    }
 
     const adminViewSrc = readSource('src/components/AdminView.tsx');
     assert.match(adminViewSrc, /GESTIÓN ADMINISTRATIVA/);
