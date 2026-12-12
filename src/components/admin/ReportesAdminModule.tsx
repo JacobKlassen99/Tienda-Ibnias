@@ -669,7 +669,7 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
   // IMPRIMIR / GUARDAR PDF Y EXPORTAR EXCEL (RESPETANDO VISTA Y FILTROS ACTIVOS)
   // ============================================================================
 
-  const handlePrintOrPdf = () => {
+  const buildReportDocument = (): PrintableDocument | null => {
     if (reportKind === 'general' && generalData) {
       const t = generalData.totales;
       const margenGeneral =
@@ -751,15 +751,16 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
         },
       ];
 
-      onPrintDocument({
+      return {
         format: 'a4',
         title: 'REPORTE GENERAL ADMINISTRATIVO',
         subtitle: `Período: ${generalPeriodDescription}`,
         date: formatDateES(getLocalTodayISO()),
         tables,
-      });
-      return;
+      };
     }
+
+    if (reportKind === 'general') return null;
 
     if (reportKind === 'deudas') {
       const t = cxpReport.totales;
@@ -807,7 +808,7 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
       }
 
       if (cxpViewMode === 'movimientos') {
-        onPrintDocument({
+        return {
           format: 'a4',
           orientation: 'landscape',
           title: 'REPORTE DE CUENTAS POR PAGAR — MOVIMIENTOS',
@@ -843,44 +844,42 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
               emptyMessage: 'Sin movimientos en los filtros seleccionados.',
             },
           ],
-        });
-      } else {
-        onPrintDocument({
-          format: 'a4',
-          title: 'REPORTE DE CUENTAS POR PAGAR — POR ACREEDOR',
-          subtitle: `${cxpReport.periodLabel} · ${cxpStatusLabel}`,
-          date: formatDateES(getLocalTodayISO()),
-          summaryItems,
-          tables: [
-            {
-              heading: 'Por acreedor',
-              tableStyle: 'accounting',
-              columns: [
-                { label: 'Acreedor' },
-                { label: 'Movs.', align: 'right' },
-                { label: 'Saldo al cierre (Bs)', align: 'right' },
-                { label: 'Saldo al cierre (USD)', align: 'right' },
-              ],
-              rows: cxpReport.resumenPorAcreedor.map((g) => [
-                g.hasPendingPlan ? `${g.nombre} (incluye plan de pagos)` : g.nombre,
-                String(g.cantidadMovimientos),
-                g.hasBs
-                  ? g.esSaldoAFavorBs
-                    ? `${formatReceiptBs(g.saldoCierreBs)} (A favor)`
-                    : formatReceiptBs(g.saldoCierreBs)
-                  : '—',
-                g.hasUsd
-                  ? g.esSaldoAFavorUsd
-                    ? `${formatReceiptUsd(g.saldoCierreUsd)} (A favor)`
-                    : formatReceiptUsd(g.saldoCierreUsd)
-                  : '—',
-              ]),
-              emptyMessage: 'Sin acreedores en los filtros seleccionados.',
-            },
-          ],
-        });
+        };
       }
-      return;
+      return {
+        format: 'a4',
+        title: 'REPORTE DE CUENTAS POR PAGAR — POR ACREEDOR',
+        subtitle: `${cxpReport.periodLabel} · ${cxpStatusLabel}`,
+        date: formatDateES(getLocalTodayISO()),
+        summaryItems,
+        tables: [
+          {
+            heading: 'Por acreedor',
+            tableStyle: 'accounting',
+            columns: [
+              { label: 'Acreedor' },
+              { label: 'Movs.', align: 'right' },
+              { label: 'Saldo al cierre (Bs)', align: 'right' },
+              { label: 'Saldo al cierre (USD)', align: 'right' },
+            ],
+            rows: cxpReport.resumenPorAcreedor.map((g) => [
+              g.hasPendingPlan ? `${g.nombre} (incluye plan de pagos)` : g.nombre,
+              String(g.cantidadMovimientos),
+              g.hasBs
+                ? g.esSaldoAFavorBs
+                  ? `${formatReceiptBs(g.saldoCierreBs)} (A favor)`
+                  : formatReceiptBs(g.saldoCierreBs)
+                : '—',
+              g.hasUsd
+                ? g.esSaldoAFavorUsd
+                  ? `${formatReceiptUsd(g.saldoCierreUsd)} (A favor)`
+                  : formatReceiptUsd(g.saldoCierreUsd)
+                : '—',
+            ]),
+            emptyMessage: 'Sin acreedores en los filtros seleccionados.',
+          },
+        ],
+      };
     }
 
     // Reporte de Sueldos
@@ -903,7 +902,7 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
     ];
 
     if (sueldosViewMode === 'pagos') {
-      onPrintDocument({
+      return {
         format: 'a4',
         title: 'REPORTE DE SUELDOS — TODOS LOS PAGOS',
         subtitle: `${sueldosReport.periodLabel} · ${sueldosStatusLabel} · ${criterioDesc}`,
@@ -937,45 +936,49 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
             emptyMessage: 'Sin pagos de sueldos en los filtros seleccionados.',
           },
         ],
-      });
-    } else {
-      onPrintDocument({
-        format: 'a4',
-        title: 'REPORTE DE SUELDOS — POR TRABAJADOR',
-        subtitle: `${sueldosReport.periodLabel} · ${sueldosStatusLabel} · ${criterioDesc}`,
-        date: formatDateES(getLocalTodayISO()),
-        summaryItems: sueldosSummaryItems,
-        tables: [
-          {
-            heading: 'Por trabajador',
-            tableStyle: 'accounting',
-            columns: [
-              { label: 'Trabajador' },
-              { label: 'Registros', align: 'right' },
-              { label: 'Total pagado', align: 'right' },
-              { label: 'Pendiente', align: 'right' },
-            ],
-            rows: sueldosReport.resumenTrabajadores.map((w) => [
-              w.nombre,
-              String(w.cantidadRegistros),
-              formatReceiptBs(w.totalPagado),
-              w.totalPendiente > 0 ? formatReceiptBs(w.totalPendiente) : '—',
-            ]),
-            totalsRow: [
-              'TOTALES',
-              String(
-                sueldosReport.resumenTrabajadores.reduce((acc, w) => acc + w.cantidadRegistros, 0)
-              ),
-              formatReceiptBs(sueldosReport.totalPagado),
-              sueldosReport.totalPendiente > 0
-                ? formatReceiptBs(sueldosReport.totalPendiente)
-                : '—',
-            ],
-            emptyMessage: 'Sin registros de sueldos en los filtros seleccionados.',
-          },
-        ],
-      });
+      };
     }
+    return {
+      format: 'a4',
+      title: 'REPORTE DE SUELDOS — POR TRABAJADOR',
+      subtitle: `${sueldosReport.periodLabel} · ${sueldosStatusLabel} · ${criterioDesc}`,
+      date: formatDateES(getLocalTodayISO()),
+      summaryItems: sueldosSummaryItems,
+      tables: [
+        {
+          heading: 'Por trabajador',
+          tableStyle: 'accounting',
+          columns: [
+            { label: 'Trabajador' },
+            { label: 'Registros', align: 'right' },
+            { label: 'Total pagado', align: 'right' },
+            { label: 'Pendiente', align: 'right' },
+          ],
+          rows: sueldosReport.resumenTrabajadores.map((w) => [
+            w.nombre,
+            String(w.cantidadRegistros),
+            formatReceiptBs(w.totalPagado),
+            w.totalPendiente > 0 ? formatReceiptBs(w.totalPendiente) : '—',
+          ]),
+          totalsRow: [
+            'TOTALES',
+            String(
+              sueldosReport.resumenTrabajadores.reduce((acc, w) => acc + w.cantidadRegistros, 0)
+            ),
+            formatReceiptBs(sueldosReport.totalPagado),
+            sueldosReport.totalPendiente > 0
+              ? formatReceiptBs(sueldosReport.totalPendiente)
+              : '—',
+          ],
+          emptyMessage: 'Sin registros de sueldos en los filtros seleccionados.',
+        },
+      ],
+    };
+  };
+
+  const handlePrintOrPdf = () => {
+    const doc = buildReportDocument();
+    if (doc) onPrintDocument(doc);
   };
 
   const handleExportExcel = () => {
@@ -1154,10 +1157,11 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
   };
 
   const mobileShareRef = useRef({
+    buildReportDocument: (): PrintableDocument | null => null,
     handlePrintOrPdf: () => {},
     handleExportExcel: () => {},
   });
-  mobileShareRef.current = { handlePrintOrPdf, handleExportExcel };
+  mobileShareRef.current = { buildReportDocument, handlePrintOrPdf, handleExportExcel };
 
   useEffect(() => {
     if (!onMobileHeaderChange) return;
@@ -1179,8 +1183,8 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
         rightActions: (
           <AdminShareMenuButton
             disabled={!hasCurrentReportData || (reportKind === 'general' && generalLoading)}
+            getDocument={() => mobileShareRef.current.buildReportDocument()}
             onPrint={() => mobileShareRef.current.handlePrintOrPdf()}
-            onSavePdf={() => mobileShareRef.current.handlePrintOrPdf()}
             onExportExcel={() => mobileShareRef.current.handleExportExcel()}
           />
         ),
@@ -2604,8 +2608,8 @@ export const ReportesAdminModule: React.FC<ReportesAdminModuleProps> = ({
         rightActions={
           <AdminShareMenuButton
             disabled={!hasCurrentReportData || (reportKind === 'general' && generalLoading)}
+            getDocument={buildReportDocument}
             onPrint={handlePrintOrPdf}
-            onSavePdf={handlePrintOrPdf}
             onExportExcel={handleExportExcel}
           />
         }

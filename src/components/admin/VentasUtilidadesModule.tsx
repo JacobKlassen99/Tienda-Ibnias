@@ -271,8 +271,10 @@ export const VentasUtilidadesModule: React.FC<VentasUtilidadesModuleProps> = ({
   const isInitialLoading = !adminData.lastSyncedAt && syncing;
 
   const mobileShareRef = useRef({
+    buildResumenDocument: (): PrintableDocument => buildResumenDocument(),
     handlePrintResumen: () => {},
     handleExportResumenExcel: () => {},
+    buildComparacionDocument: (): PrintableDocument => buildComparacionDocument(),
     handlePrintComparacion: () => {},
   });
 
@@ -295,8 +297,8 @@ export const VentasUtilidadesModule: React.FC<VentasUtilidadesModuleProps> = ({
         },
         rightActions: (
           <AdminShareMenuButton
+            getDocument={() => mobileShareRef.current.buildResumenDocument()}
             onPrint={() => mobileShareRef.current.handlePrintResumen()}
-            onSavePdf={() => mobileShareRef.current.handlePrintResumen()}
             onExportExcel={() => mobileShareRef.current.handleExportResumenExcel()}
           />
         ),
@@ -311,8 +313,8 @@ export const VentasUtilidadesModule: React.FC<VentasUtilidadesModuleProps> = ({
         },
         rightActions: (
           <AdminShareMenuButton
+            getDocument={() => mobileShareRef.current.buildComparacionDocument()}
             onPrint={() => mobileShareRef.current.handlePrintComparacion()}
-            onSavePdf={() => mobileShareRef.current.handlePrintComparacion()}
           />
         ),
       });
@@ -747,7 +749,7 @@ export const VentasUtilidadesModule: React.FC<VentasUtilidadesModuleProps> = ({
           setVentaWriteStatus('error');
           setPendingVentaVerifyFn(null);
           setFormError(
-            'El guardado no se completó en Google Sheets. Puede volver a intentarlo de forma segura.'
+            'El guardado no se completó correctamente. Puede volver a intentarlo de forma segura.'
           );
           return;
         }
@@ -852,12 +854,12 @@ export const VentasUtilidadesModule: React.FC<VentasUtilidadesModuleProps> = ({
   // PRINT & EXCEL
   // ============================================================================
 
-  const handlePrintResumen = () => {
+  const buildResumenDocument = (): PrintableDocument => {
     const label =
       resumenMode === 'anio'
         ? `Año ${resumenYear}`
         : `${resumenDesde} a ${resumenHasta}`;
-    onPrintDocument({
+    return {
       format: 'a4',
       title: `Ventas y Utilidades — ${label}`,
       summaryItems: [
@@ -903,7 +905,11 @@ export const VentasUtilidadesModule: React.FC<VentasUtilidadesModuleProps> = ({
           ],
         },
       ],
-    });
+    };
+  };
+
+  const handlePrintResumen = () => {
+    onPrintDocument(buildResumenDocument());
   };
 
   const handleExportResumenExcel = () => {
@@ -948,83 +954,93 @@ export const VentasUtilidadesModule: React.FC<VentasUtilidadesModuleProps> = ({
     ]);
   };
 
+  const buildComparacionDocument = (): PrintableDocument => ({
+    format: 'a4',
+    title: `Comparación Anual — ${compareYear} vs ${comparePrevYear}`,
+    subtitle: compareScopeLabel,
+    summaryItems: [
+      {
+        label: `Ventas ${compareYear}`,
+        value: compareSummary.hasActual ? formatBs(compareSummary.actual.TotalVentas) : 'Sin registro',
+        highlight: true,
+      },
+      {
+        label: `Ventas ${comparePrevYear}`,
+        value: compareSummary.hasPrev ? formatBs(compareSummary.anterior.TotalVentas) : 'Sin registro',
+      },
+      {
+        label: `Utilidades ${compareYear}`,
+        value: compareSummary.hasActual
+          ? `${formatBs(compareSummary.actual.Utilidades)}${
+              compareSummary.actual.TotalVentas > 0
+                ? ` (${formatPercentES(compareSummary.actual.MargenUtilidades)})`
+                : ''
+            }`
+          : 'Sin registro',
+      },
+      {
+        label: `Margen ${comparePrevYear}`,
+        value:
+          compareSummary.hasPrev && compareSummary.anterior.TotalVentas > 0
+            ? formatPercentES(compareSummary.anterior.MargenUtilidades)
+            : '—',
+      },
+      {
+        label: 'Variación ventas',
+        value:
+          compareSummary.varVentas !== null
+            ? `${compareSummary.varVentas >= 0 ? '+' : ''}${formatPercentES(compareSummary.varVentas)}`
+            : '—',
+      },
+    ],
+    tables: [
+      {
+        columns: [
+          { label: 'Mes' },
+          { label: `Ventas ${comparePrevYear}`, align: 'right' },
+          { label: `Ventas ${compareYear}`, align: 'right' },
+          { label: 'Diferencia', align: 'right' },
+          { label: 'Var. %', align: 'right' },
+        ],
+        rows: activeCompareMonths.map((m) => {
+          const pVal = m.Anterior ? m.Anterior.TotalVentas : null;
+          const cVal = m.Actual ? m.Actual.TotalVentas : null;
+          const diff = pVal !== null && cVal !== null ? cVal - pVal : null;
+          const pct =
+            pVal !== null && cVal !== null && pVal > 0 ? ((cVal - pVal) / pVal) * 100 : null;
+          return [
+            getMonthName(m.Mes),
+            pVal !== null ? formatBs(pVal) : 'Sin registro',
+            cVal !== null ? formatBs(cVal) : 'Sin registro',
+            diff !== null ? formatBs(diff) : '—',
+            pct !== null ? `${pct >= 0 ? '+' : ''}${formatPercentES(pct)}` : '—',
+          ];
+        }),
+        totalsRow: [
+          'TOTALES',
+          compareSummary.hasPrev ? formatBs(compareSummary.anterior.TotalVentas) : 'Sin registro',
+          compareSummary.hasActual ? formatBs(compareSummary.actual.TotalVentas) : 'Sin registro',
+          compareSummary.hasActual && compareSummary.hasPrev
+            ? formatBs(compareSummary.actual.TotalVentas - compareSummary.anterior.TotalVentas)
+            : '—',
+          compareSummary.varVentas !== null
+            ? `${compareSummary.varVentas >= 0 ? '+' : ''}${formatPercentES(compareSummary.varVentas)}`
+            : '—',
+        ],
+      },
+    ],
+  });
+
   const handlePrintComparacion = () => {
-    onPrintDocument({
-      format: 'a4',
-      title: `Comparación Anual — ${compareYear} vs ${comparePrevYear}`,
-      subtitle: compareScopeLabel,
-      summaryItems: [
-        {
-          label: `Ventas ${compareYear}`,
-          value: compareSummary.hasActual ? formatBs(compareSummary.actual.TotalVentas) : 'Sin registro',
-          highlight: true,
-        },
-        {
-          label: `Ventas ${comparePrevYear}`,
-          value: compareSummary.hasPrev ? formatBs(compareSummary.anterior.TotalVentas) : 'Sin registro',
-        },
-        {
-          label: `Utilidades ${compareYear}`,
-          value: compareSummary.hasActual
-            ? `${formatBs(compareSummary.actual.Utilidades)}${
-                compareSummary.actual.TotalVentas > 0
-                  ? ` (${formatPercentES(compareSummary.actual.MargenUtilidades)})`
-                  : ''
-              }`
-            : 'Sin registro',
-        },
-        {
-          label: `Margen ${comparePrevYear}`,
-          value:
-            compareSummary.hasPrev && compareSummary.anterior.TotalVentas > 0
-              ? formatPercentES(compareSummary.anterior.MargenUtilidades)
-              : '—',
-        },
-        {
-          label: 'Variación ventas',
-          value:
-            compareSummary.varVentas !== null
-              ? `${compareSummary.varVentas >= 0 ? '+' : ''}${formatPercentES(compareSummary.varVentas)}`
-              : '—',
-        },
-      ],
-      tables: [
-        {
-          columns: [
-            { label: 'Mes' },
-            { label: `Ventas ${comparePrevYear}`, align: 'right' },
-            { label: `Ventas ${compareYear}`, align: 'right' },
-            { label: 'Diferencia', align: 'right' },
-            { label: 'Var. %', align: 'right' },
-          ],
-          rows: activeCompareMonths.map((m) => {
-            const pVal = m.Anterior ? m.Anterior.TotalVentas : null;
-            const cVal = m.Actual ? m.Actual.TotalVentas : null;
-            const diff = pVal !== null && cVal !== null ? cVal - pVal : null;
-            const pct =
-              pVal !== null && cVal !== null && pVal > 0 ? ((cVal - pVal) / pVal) * 100 : null;
-            return [
-              getMonthName(m.Mes),
-              pVal !== null ? formatBs(pVal) : 'Sin registro',
-              cVal !== null ? formatBs(cVal) : 'Sin registro',
-              diff !== null ? formatBs(diff) : '—',
-              pct !== null ? `${pct >= 0 ? '+' : ''}${formatPercentES(pct)}` : '—',
-            ];
-          }),
-          totalsRow: [
-            'TOTALES',
-            compareSummary.hasPrev ? formatBs(compareSummary.anterior.TotalVentas) : 'Sin registro',
-            compareSummary.hasActual ? formatBs(compareSummary.actual.TotalVentas) : 'Sin registro',
-            compareSummary.hasActual && compareSummary.hasPrev
-              ? formatBs(compareSummary.actual.TotalVentas - compareSummary.anterior.TotalVentas)
-              : '—',
-            compareSummary.varVentas !== null
-              ? `${compareSummary.varVentas >= 0 ? '+' : ''}${formatPercentES(compareSummary.varVentas)}`
-              : '—',
-          ],
-        },
-      ],
-    });
+    onPrintDocument(buildComparacionDocument());
+  };
+
+  mobileShareRef.current = {
+    buildResumenDocument,
+    handlePrintResumen,
+    handleExportResumenExcel,
+    buildComparacionDocument,
+    handlePrintComparacion,
   };
 
   // ============================================================================
@@ -2085,8 +2101,10 @@ export const VentasUtilidadesModule: React.FC<VentasUtilidadesModuleProps> = ({
   };
 
   mobileShareRef.current = {
+    buildResumenDocument,
     handlePrintResumen,
     handleExportResumenExcel,
+    buildComparacionDocument,
     handlePrintComparacion,
   };
 
@@ -2175,14 +2193,14 @@ export const VentasUtilidadesModule: React.FC<VentasUtilidadesModuleProps> = ({
             rightActions={
               activeSection === 'resumen' ? (
                 <AdminShareMenuButton
+                  getDocument={buildResumenDocument}
                   onPrint={handlePrintResumen}
-                  onSavePdf={handlePrintResumen}
                   onExportExcel={handleExportResumenExcel}
                 />
               ) : activeSection === 'comparacion' ? (
                 <AdminShareMenuButton
+                  getDocument={buildComparacionDocument}
                   onPrint={handlePrintComparacion}
-                  onSavePdf={handlePrintComparacion}
                 />
               ) : undefined
             }

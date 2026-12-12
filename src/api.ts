@@ -1049,7 +1049,7 @@ async function executeTopLevelPostRequest<T = Record<string, unknown>>(
           status: res.status,
           isNetworkError: isRetryableHttpStatus(res.status),
           ambiguousWrite: !isAuthOnly && isRetryableHttpStatus(res.status),
-          error: `Error en el servidor: HTTP ${res.status}`,
+          error: 'No se pudo completar la conexión con el servidor. Intente nuevamente.',
         };
       }
 
@@ -1061,7 +1061,7 @@ async function executeTopLevelPostRequest<T = Record<string, unknown>>(
           timedOut: true,
           ambiguousWrite: !isAuthOnly,
           isNetworkError: true,
-          error: 'Tiempo de espera agotado al conectar con Google Sheets.',
+          error: 'Tiempo de espera agotado al conectar con el servidor.',
         };
       }
       if (isBrowserOffline()) {
@@ -1338,7 +1338,7 @@ async function executeAdminPostRequestOnce<T = unknown>(
         status: res.status,
         isNetworkError: retryable,
         ambiguousWrite: !isRead && retryable,
-        error: `Error en el servidor: HTTP ${res.status}`,
+        error: 'No se pudo completar la conexión con el servidor. Intente nuevamente.',
       };
     }
 
@@ -1352,8 +1352,8 @@ async function executeAdminPostRequestOnce<T = unknown>(
         ambiguousWrite: !isRead,
         isNetworkError: true,
         error: isRead
-          ? 'Tiempo de espera agotado al consultar Google Sheets.'
-          : 'Tiempo de espera agotado mientras se guardaba en Google Sheets.',
+          ? 'Tiempo de espera agotado al consultar el servidor.'
+          : 'Tiempo de espera agotado mientras se guardaba el registro.',
       };
     }
     if ((err instanceof DOMException && err.name === 'AbortError') || signal?.aborted) {

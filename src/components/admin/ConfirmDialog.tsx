@@ -32,39 +32,46 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   if (!resolvedOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-xs no-print">
-      <div className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl border border-slate-200">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <div
-              className={`h-10 w-10 rounded-xl flex items-center justify-center shrink-0 ${
-                danger ? 'bg-rose-50 text-rose-700' : 'bg-blue-50 text-blue-600'
-              }`}
-            >
-              <AlertTriangle className="h-5 w-5" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-slate-900">{title}</h3>
-              <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">{message}</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={loading}
-            className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer disabled:opacity-50"
-            aria-label="Cerrar"
-          >
-            <X className="h-4 w-4" />
-          </button>
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-xs no-print"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="confirm-dialog-title"
+    >
+      <div className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl border border-slate-200 relative text-center space-y-4">
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={loading}
+          className="absolute right-4 top-4 h-8 w-8 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center cursor-pointer disabled:opacity-50 transition"
+          aria-label="Cerrar"
+        >
+          <X className="h-4 w-4" />
+        </button>
+
+        <div
+          className={`h-12 w-12 rounded-full border flex items-center justify-center mx-auto ${
+            danger
+              ? 'bg-rose-50 border-rose-200 text-[#D20201]'
+              : 'bg-amber-50 border-amber-200 text-amber-700'
+          }`}
+        >
+          <AlertTriangle className="h-6 w-6" />
         </div>
 
-        <div className="mt-6 flex gap-2.5">
+        <div className="space-y-1.5">
+          <h3 id="confirm-dialog-title" className="text-base font-bold text-slate-900">
+            {title}
+          </h3>
+          <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">{message}</p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5 pt-1">
           <button
             type="button"
             onClick={onCancel}
             disabled={loading}
-            className="flex-1 h-11 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-sm font-semibold transition cursor-pointer disabled:opacity-50"
+            className="h-11 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-sm font-semibold transition cursor-pointer disabled:opacity-50"
           >
             {cancelLabel}
           </button>
@@ -72,11 +79,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             type="button"
             onClick={onConfirm}
             disabled={loading}
-            className={`flex-1 h-11 rounded-xl text-white text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-65 ${
-              danger
-                ? 'bg-[#DC2626] hover:bg-[#B91C1C]'
-                : 'bg-[#1E40AF] hover:bg-[#1D4ED8]'
-            }`}
+            className="h-11 rounded-xl bg-[#D20201] hover:bg-[#B80201] text-white text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-65"
           >
             {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : confirmLabel}
           </button>

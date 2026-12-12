@@ -1187,7 +1187,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
             <div className="px-4 py-3 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 text-slate-600">
                 <FileSpreadsheet className="h-4 w-4 text-slate-600 shrink-0" />
-                <span className="font-medium">Google Sheets</span>
+                <span className="font-medium">Servidor en la nube</span>
               </div>
               <span className={`font-semibold whitespace-nowrap ${sheetsStatusTone}`}>
                 {sheetsStatusLabel}
@@ -1589,7 +1589,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
       <ConfirmDialog
         open={confirmClearCacheOpen}
         title="Limpiar caché local"
-        message="Se borrará la copia local de los módulos generales y se volverán a descargar desde Google Sheets. Ningún registro en Google Sheets será eliminado."
+        message="Se borrará la copia local de los módulos generales y se volverán a descargar desde el servidor. Ningún registro guardado será eliminado."
         confirmLabel="Limpiar y resincronizar"
         loading={clearingCache}
         onCancel={() => setConfirmClearCacheOpen(false)}

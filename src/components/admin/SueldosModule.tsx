@@ -413,6 +413,7 @@ export const SueldosModule: React.FC<SueldosModuleProps> = ({
   );
 
   const mobileShareRef = useRef({
+    buildPayrollSummaryDoc: (): PrintableDocument | null => null,
     handlePrintPayrollSummary: () => {},
     handlePrintPayrollDetailed: () => {},
     handleExportPayrollExcel: () => {},
@@ -436,6 +437,8 @@ export const SueldosModule: React.FC<SueldosModuleProps> = ({
         },
         rightActions: currentPlanilla ? (
           <AdminShareMenuButton
+            getDocument={() => mobileShareRef.current.buildPayrollSummaryDoc()}
+            onPrint={() => mobileShareRef.current.handlePrintPayrollSummary()}
             extraOptions={[
               {
                 id: 'planilla-resumida',
@@ -450,7 +453,6 @@ export const SueldosModule: React.FC<SueldosModuleProps> = ({
                 onClick: () => mobileShareRef.current.handlePrintPayrollDetailed(),
               },
             ]}
-            onSavePdf={() => mobileShareRef.current.handlePrintPayrollSummary()}
             onExportExcel={() => mobileShareRef.current.handleExportPayrollExcel()}
           />
         ) : undefined,
@@ -514,8 +516,8 @@ export const SueldosModule: React.FC<SueldosModuleProps> = ({
   };
 
   // Presentación 1: Planilla resumida (Trabajador | 1ª Quincena | 2ª Quincena | Mensual | Total)
-  const handlePrintPayrollSummary = () => {
-    if (!currentPlanilla) return;
+  const buildPayrollSummaryDoc = (): PrintableDocument | null => {
+    if (!currentPlanilla) return null;
 
     let sumPrimera = 0;
     let sumSegunda = 0;
@@ -548,7 +550,7 @@ export const SueldosModule: React.FC<SueldosModuleProps> = ({
       ];
     });
 
-    onPrintDocument({
+    return {
       format: 'a4',
       title: `Planilla Resumida — ${getMonthName(selectedMonth)} ${selectedYear}`,
       subtitle: `Estado: ${currentPlanilla.Estado === 'CERRADA' ? 'Cerrada' : 'Abierta'}`,
@@ -578,12 +580,17 @@ export const SueldosModule: React.FC<SueldosModuleProps> = ({
         },
       ],
       notes: currentPlanilla.Observacion,
-    });
+    };
+  };
+
+  const handlePrintPayrollSummary = () => {
+    const doc = buildPayrollSummaryDoc();
+    if (doc) onPrintDocument(doc);
   };
 
   // Presentación 2: Planilla detallada (Trabajador | Periodo | Horas/Cant. | Precio | Importe | Estado | Fecha pago | Método)
-  const handlePrintPayrollDetailed = () => {
-    if (!currentPlanilla) return;
+  const buildPayrollDetailedDoc = (): PrintableDocument | null => {
+    if (!currentPlanilla) return null;
 
     const rows = planillaLines.map((l) => [
       l.NombreTrabajador,
@@ -596,7 +603,7 @@ export const SueldosModule: React.FC<SueldosModuleProps> = ({
       String(l.MetodoPago || '—'),
     ]);
 
-    onPrintDocument({
+    return {
       format: 'a4',
       title: `Planilla Detallada — ${getMonthName(selectedMonth)} ${selectedYear}`,
       subtitle: `Estado: ${currentPlanilla.Estado === 'CERRADA' ? 'Cerrada' : 'Abierta'}`,
@@ -635,7 +642,12 @@ export const SueldosModule: React.FC<SueldosModuleProps> = ({
             ]
           : [],
       notes: currentPlanilla.Observacion,
-    });
+    };
+  };
+
+  const handlePrintPayrollDetailed = () => {
+    const doc = buildPayrollDetailedDoc();
+    if (doc) onPrintDocument(doc);
   };
 
   const handleExportPayrollExcel = () => {
@@ -2336,6 +2348,7 @@ export const SueldosModule: React.FC<SueldosModuleProps> = ({
   );
 
   mobileShareRef.current = {
+    buildPayrollSummaryDoc,
     handlePrintPayrollSummary,
     handlePrintPayrollDetailed,
     handleExportPayrollExcel,
@@ -2463,6 +2476,8 @@ export const SueldosModule: React.FC<SueldosModuleProps> = ({
             rightActions={
               activeSection === 'planilla' && currentPlanilla ? (
                 <AdminShareMenuButton
+                  getDocument={buildPayrollSummaryDoc}
+                  onPrint={handlePrintPayrollSummary}
                   extraOptions={[
                     {
                       id: 'planilla-resumida',
@@ -2477,7 +2492,6 @@ export const SueldosModule: React.FC<SueldosModuleProps> = ({
                       onClick: handlePrintPayrollDetailed,
                     },
                   ]}
-                  onSavePdf={handlePrintPayrollSummary}
                   onExportExcel={handleExportPayrollExcel}
                 />
               ) : undefined
@@ -2989,11 +3003,21 @@ export const SueldosModule: React.FC<SueldosModuleProps> = ({
                       setPaidReceiptDoc(null);
                       onPrintDocument(doc);
                     }}
-                    className="h-10 px-4 rounded-xl bg-[#1E40AF] hover:bg-[#1D4ED8] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    className="h-10 px-4 rounded-xl bg-[#D20201] hover:bg-[#B80201] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                   >
                     <Printer className="h-3.5 w-3.5" />
-                    <span>Imprimir recibo</span>
+                    <span>Ver recibo</span>
                   </button>
+                  <AdminShareMenuButton
+                    document={paidReceiptDoc}
+                    onPrint={() => {
+                      const doc = paidReceiptDoc;
+                      setPayingLine(null);
+                      setPaidReceiptDoc(null);
+                      onPrintDocument(doc);
+                    }}
+                    ariaLabel="Imprimir, guardar o compartir recibo"
+                  />
                   <button
                     type="button"
                     onClick={() => {

@@ -48,8 +48,8 @@ export const IdentityConfirmModal: React.FC<IdentityConfirmModalProps> = ({
 
   const isDelete = operation === 'deleteRecord';
   const description = isDelete
-    ? 'Para eliminar este registro, ingrese su contraseña de acceso.'
-    : 'Para editar este registro, ingrese su contraseña de acceso.';
+    ? 'Para eliminar este registro, ingresa tu contraseña de acceso.'
+    : 'Para editar este registro, ingresa tu contraseña de acceso.';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -59,41 +59,39 @@ export const IdentityConfirmModal: React.FC<IdentityConfirmModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-900/55 backdrop-blur-xs"
+      className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-xs no-print"
       role="dialog"
       aria-modal="true"
       aria-labelledby="identity-confirm-title"
     >
-      <div className="w-full max-w-sm rounded-2xl bg-white border border-slate-200/90 shadow-2xl p-5 space-y-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="h-10 w-10 rounded-xl bg-slate-100 border border-slate-200/80 text-slate-700 flex items-center justify-center shrink-0">
-              <Lock className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <h3
-                id="identity-confirm-title"
-                className="text-base font-bold text-slate-900 leading-tight"
-              >
-                Confirmar identidad
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5 leading-snug">{description}</p>
-            </div>
-          </div>
+      <div className="w-full max-w-sm rounded-3xl bg-white border border-slate-200 shadow-2xl p-6 relative space-y-4">
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={submitting}
+          className="absolute right-4 top-4 h-8 w-8 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition cursor-pointer disabled:opacity-50"
+          aria-label="Cerrar"
+        >
+          <X className="h-4 w-4" />
+        </button>
 
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={submitting}
-            className="h-8 w-8 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center shrink-0 transition cursor-pointer disabled:opacity-50"
-            aria-label="Cerrar"
-          >
-            <X className="h-4 w-4" />
-          </button>
+        <div className="text-center space-y-3">
+          <div className="h-12 w-12 rounded-full bg-rose-50 border border-rose-200 text-[#D20201] flex items-center justify-center mx-auto">
+            <Lock className="h-5 w-5" />
+          </div>
+          <div className="space-y-1">
+            <h3
+              id="identity-confirm-title"
+              className="text-base font-bold text-slate-900 leading-tight"
+            >
+              Confirmar identidad
+            </h3>
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">{description}</p>
+          </div>
         </div>
 
         {itemSummary && (
-          <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-2 text-xs text-slate-700 font-medium leading-snug">
+          <div className="rounded-2xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5 text-xs text-slate-800 font-medium leading-snug">
             {itemSummary}
           </div>
         )}
@@ -101,7 +99,7 @@ export const IdentityConfirmModal: React.FC<IdentityConfirmModalProps> = ({
         <form onSubmit={handleSubmit} className="space-y-3.5" autoComplete="off">
           <div>
             <label
-              htmlFor="identity-password-input"
+              htmlFor="identity-confirm-secret"
               className="block text-xs font-semibold text-slate-700 mb-1.5"
             >
               Contraseña de acceso
@@ -121,13 +119,13 @@ export const IdentityConfirmModal: React.FC<IdentityConfirmModalProps> = ({
                 {...antiAutofillProps}
                 autoFocus
                 required
-                className="w-full h-11 rounded-xl border border-slate-200 bg-white pl-3.5 pr-11 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition disabled:opacity-60"
+                className="w-full h-11 rounded-xl border border-slate-200 bg-white pl-3.5 pr-11 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#D20201]/20 focus:border-[#D20201] transition disabled:opacity-60"
               />
               <button
                 type="button"
                 onClick={() => setShowPass((v) => !v)}
                 disabled={submitting}
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 h-8 w-8 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 flex items-center justify-center cursor-pointer"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 h-8 w-8 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center cursor-pointer"
                 aria-label={showPass ? 'Ocultar contraseña' : 'Ver contraseña'}
               >
                 {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -154,11 +152,7 @@ export const IdentityConfirmModal: React.FC<IdentityConfirmModalProps> = ({
             <button
               type="submit"
               disabled={submitting || !password.trim()}
-              className={`h-11 rounded-xl text-sm font-semibold transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-55 ${
-                isDelete
-                  ? 'bg-[#DC2626] hover:bg-[#B91C1C] text-white'
-                  : 'bg-[#1E40AF] hover:bg-[#1D4ED8] text-white'
-              }`}
+              className="h-11 rounded-xl bg-[#D20201] hover:bg-[#B80201] text-white text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-55"
             >
               {submitting ? (
                 <>

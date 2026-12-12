@@ -144,7 +144,7 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
       );
       return (
         <div
-          className="bg-white text-slate-900 print-receipt-sheet px-8 py-4.5"
+          className="bg-white text-[#000000] print-receipt-sheet px-8 py-4.5"
           style={forPreview ? { width: `${A4_SHEET_WIDTH_PX}px` } : undefined}
         >
           {/* Encabezado: Logotipo oficial + RECIBO DE PAGO | Recibo N° + Fecha + TC */}
@@ -153,18 +153,18 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
               <PrintOfficialLogo size="receipt" />
               <div className="h-7 w-px bg-slate-200 shrink-0" aria-hidden="true" />
               <div className="min-w-0">
-                <h1 className="text-[14.5px] font-bold text-slate-950 leading-tight uppercase tracking-wide">
+                <h1 className="text-[14.5px] font-bold text-[#000000] leading-tight uppercase tracking-wide">
                   {doc.title || 'RECIBO DE PAGO'}
                 </h1>
                 {r.moduleSubtitle && (
-                  <p className="text-[11px] text-slate-600 leading-tight mt-0.5">
+                  <p className="text-[11px] text-[#000000] leading-tight mt-0.5">
                     {r.moduleSubtitle}
                   </p>
                 )}
               </div>
             </div>
 
-            <div className="text-right text-[11px] text-slate-700 shrink-0 tabular-nums whitespace-nowrap">
+            <div className="text-right text-[11px] text-[#000000] shrink-0 tabular-nums whitespace-nowrap">
               {doc.receiptNumber && (
                 <p className="font-bold text-xs text-[#D20201]">
                   Recibo N° {doc.receiptNumber}
@@ -172,25 +172,28 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
               )}
               <p className={doc.receiptNumber ? 'mt-0.5' : ''}>
                 Fecha:{' '}
-                <span className="font-semibold text-slate-950">
+                <span className="font-semibold text-[#000000]">
                   {doc.date || formatDateES(getLocalTodayISO())}
                 </span>
               </p>
               {tcLine && (
                 <p className="mt-0.5" data-plan-receipt-tc="true">
-                  TC: <span className="font-semibold text-slate-950">{tcLine.value}</span>
+                  TC: <span className="font-semibold text-[#000000]">{tcLine.value}</span>
                 </p>
               )}
             </div>
           </div>
 
-          {/* Datos generales compactos con etiquetas cercanas al texto */}
+          {/* Datos generales apilados: Cliente, Cuota (justo debajo de Cliente) y Método de pago */}
           {r.metaLines.length > 0 && (
-            <div className="mt-2.5 pb-2 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-[11.5px]">
+            <div
+              data-plan-receipt-meta="true"
+              className="mt-2.5 pb-2 border-b border-slate-200 space-y-1 text-[11.5px] text-[#000000]"
+            >
               {r.metaLines.map((item, idx) => (
                 <div key={`${item.label}-${idx}`} className="flex items-baseline gap-1.5 min-w-0">
-                  <span className="text-slate-600 shrink-0">{item.label}:</span>
-                  <span className="font-semibold text-slate-950 min-w-0">{item.value}</span>
+                  <span className="text-[#000000] shrink-0">{item.label}:</span>
+                  <span className="font-semibold text-[#000000] min-w-0">{item.value}</span>
                 </div>
               ))}
             </div>
@@ -198,9 +201,9 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
 
           {/* Tabla horizontal única: Fecha | Concepto | Detalle | Saldo anterior | Interés | Capital | Saldo pendiente */}
           <div className="mt-3">
-            <table className="w-full border-collapse text-[11px]" data-plan-receipt-table="true">
+            <table className="w-full border-collapse text-[11px] text-[#000000]" data-plan-receipt-table="true">
               <thead>
-                <tr className="border-y border-slate-300 bg-white text-slate-800">
+                <tr className="border-y border-slate-300 bg-white text-[#000000]">
                   {cols.fecha && (
                     <th className="py-1.5 px-1.5 text-left font-bold whitespace-nowrap w-[72px]">
                       Fecha
@@ -227,16 +230,16 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
                 </tr>
               </thead>
               <tbody>
-                <tr className="border-b border-slate-300 bg-white text-slate-950">
+                <tr className="border-b border-slate-300 bg-white text-[#000000]">
                   {cols.fecha && (
                     <td className="py-2 px-1.5 text-left font-medium tabular-nums whitespace-nowrap align-top">
                       {cols.fecha}
                     </td>
                   )}
-                  <td className="py-2 px-1.5 text-left font-semibold text-slate-900 align-top break-words">
-                    {cols.concepto?.trim() || 'Cuota'}
+                  <td className="py-2 px-1.5 text-left font-semibold text-[#000000] align-top break-words">
+                    {cols.concepto?.trim() || 'Préstamo'}
                   </td>
-                  <td className="py-2 px-1.5 text-left font-medium text-slate-700 align-top break-words">
+                  <td className="py-2 px-1.5 text-left font-medium text-[#000000] align-top break-words">
                     {cols.detalle?.trim() || '—'}
                   </td>
                   <td className="py-2 px-1.5 text-right font-semibold tabular-nums whitespace-nowrap align-top">
@@ -263,7 +266,7 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
                 <div
                   key={`${ex.label}-${idx}`}
                   data-plan-receipt-equiv="true"
-                  className="flex items-baseline gap-1.5 text-[13px] font-bold text-slate-950"
+                  className="flex items-baseline gap-1.5 text-[13px] font-bold text-[#000000]"
                 >
                   <span>{ex.label}:</span>
                   <span className="tabular-nums whitespace-nowrap">{ex.value}</span>
@@ -272,10 +275,10 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
             </div>
 
             <div className="min-w-[210px] border-t border-slate-400 pt-1.5 flex items-baseline justify-between gap-4">
-              <span className="text-xs font-extrabold tracking-wide uppercase text-slate-900 whitespace-nowrap">
+              <span className="text-xs font-extrabold tracking-wide uppercase text-[#000000] whitespace-nowrap">
                 {r.totalLabel}
               </span>
-              <span className="text-[14px] font-extrabold text-slate-950 tabular-nums whitespace-nowrap">
+              <span className="text-[14px] font-extrabold text-[#000000] tabular-nums whitespace-nowrap">
                 {r.totalValue}
               </span>
             </div>
@@ -283,8 +286,8 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
 
           {/* Observación opcional */}
           {doc.notes && doc.notes.trim() !== '' && (
-            <p className="mt-2.5 pt-1.5 border-t border-slate-200 text-[11px] text-slate-700 whitespace-pre-line">
-              <span className="font-semibold text-slate-900">Observación: </span>
+            <p className="mt-2.5 pt-1.5 border-t border-slate-200 text-[11px] text-[#000000] whitespace-pre-line">
+              <span className="font-semibold text-[#000000]">Observación: </span>
               {doc.notes}
             </p>
           )}
@@ -293,7 +296,7 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
           {doc.showSignature && (
             <div
               data-plan-receipt-signatures="true"
-              className="mt-[25mm] pt-1 grid grid-cols-2 gap-10 text-center text-[10.5px] text-slate-700 break-inside-avoid"
+              className="mt-[25mm] pt-1 grid grid-cols-2 gap-10 text-center text-[10.5px] text-[#000000] break-inside-avoid"
             >
               <div>
                 <div className="border-t border-slate-500 pt-1 mx-4">
@@ -320,7 +323,7 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
       );
       return (
         <div
-          className="bg-white text-slate-900 print-receipt-sheet px-8 py-4.5"
+          className="bg-white text-[#000000] print-receipt-sheet px-8 py-4.5"
           style={forPreview ? { width: `${A4_SHEET_WIDTH_PX}px` } : undefined}
         >
           {/* Encabezado: Logotipo oficial + RECIBO DE PAGO | Recibo N° + Fecha + TC */}
@@ -329,18 +332,18 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
               <PrintOfficialLogo size="receipt" />
               <div className="h-7 w-px bg-slate-200 shrink-0" aria-hidden="true" />
               <div className="min-w-0">
-                <h1 className="text-[14.5px] font-bold text-slate-950 leading-tight uppercase tracking-wide">
+                <h1 className="text-[14.5px] font-bold text-[#000000] leading-tight uppercase tracking-wide">
                   {doc.title || 'RECIBO DE PAGO'}
                 </h1>
                 {r.moduleSubtitle && (
-                  <p className="text-[11px] text-slate-600 leading-tight mt-0.5">
+                  <p className="text-[11px] text-[#000000] leading-tight mt-0.5">
                     {r.moduleSubtitle}
                   </p>
                 )}
               </div>
             </div>
 
-            <div className="text-right text-[11px] text-slate-700 shrink-0 tabular-nums whitespace-nowrap">
+            <div className="text-right text-[11px] text-[#000000] shrink-0 tabular-nums whitespace-nowrap">
               {doc.receiptNumber && (
                 <p className="font-bold text-xs text-[#D20201]">
                   Recibo N° {doc.receiptNumber}
@@ -348,13 +351,13 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
               )}
               <p className={doc.receiptNumber ? 'mt-0.5' : ''}>
                 Fecha:{' '}
-                <span className="font-semibold text-slate-950">
+                <span className="font-semibold text-[#000000]">
                   {doc.date || formatDateES(getLocalTodayISO())}
                 </span>
               </p>
               {tcLine && (
                 <p className="mt-0.5" data-normal-receipt-tc="true">
-                  TC: <span className="font-semibold text-slate-950">{tcLine.value}</span>
+                  TC: <span className="font-semibold text-[#000000]">{tcLine.value}</span>
                 </p>
               )}
             </div>
@@ -364,12 +367,12 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
           {r.metaLines.length > 0 && (
             <div
               data-normal-receipt-meta="true"
-              className="mt-2.5 pb-2 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-[11.5px]"
+              className="mt-2.5 pb-2 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-[11.5px] text-[#000000]"
             >
               {r.metaLines.map((item, idx) => (
                 <div key={`${item.label}-${idx}`} className="flex items-baseline gap-1.5 min-w-0">
-                  <span className="text-slate-600 shrink-0">{item.label}:</span>
-                  <span className="font-semibold text-slate-950 min-w-0">{item.value}</span>
+                  <span className="text-[#000000] shrink-0">{item.label}:</span>
+                  <span className="font-semibold text-[#000000] min-w-0">{item.value}</span>
                 </div>
               ))}
             </div>
@@ -377,9 +380,9 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
 
           {/* Tabla horizontal única: Fecha | Concepto | Detalle | Saldo anterior | Importe pagado | Saldo restante */}
           <div className="mt-3">
-            <table className="w-full border-collapse text-[11px]" data-normal-receipt-table="true">
+            <table className="w-full border-collapse text-[11px] text-[#000000]" data-normal-receipt-table="true">
               <thead>
-                <tr className="border-y border-slate-300 bg-white text-slate-800">
+                <tr className="border-y border-slate-300 bg-white text-[#000000]">
                   {cols.fecha && (
                     <th className="py-1.5 px-2 text-left font-bold whitespace-nowrap w-[78px]">
                       Fecha
@@ -403,16 +406,16 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
                 </tr>
               </thead>
               <tbody>
-                <tr className="border-b border-slate-300 bg-white text-slate-950">
+                <tr className="border-b border-slate-300 bg-white text-[#000000]">
                   {cols.fecha && (
                     <td className="py-2 px-2 text-left font-medium tabular-nums whitespace-nowrap align-top">
                       {cols.fecha}
                     </td>
                   )}
-                  <td className="py-2 px-2 text-left font-semibold text-slate-900 whitespace-nowrap align-top">
+                  <td className="py-2 px-2 text-left font-semibold text-[#000000] whitespace-nowrap align-top">
                     {cols.concepto?.trim() || 'Pagado'}
                   </td>
-                  <td className="py-2 px-2 text-left font-medium text-slate-700 align-top break-words">
+                  <td className="py-2 px-2 text-left font-medium text-[#000000] align-top break-words">
                     {cols.detalle?.trim() || '—'}
                   </td>
                   <td className="py-2 px-2 text-right font-semibold tabular-nums whitespace-nowrap align-top">
@@ -436,7 +439,7 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
                 <div
                   key={`${ex.label}-${idx}`}
                   data-normal-receipt-equiv="true"
-                  className="flex items-baseline gap-1.5 text-[13px] font-bold text-slate-950"
+                  className="flex items-baseline gap-1.5 text-[13px] font-bold text-[#000000]"
                 >
                   <span>{ex.label}:</span>
                   <span className="tabular-nums whitespace-nowrap">{ex.value}</span>
@@ -445,10 +448,10 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
             </div>
 
             <div className="min-w-[215px] border-t border-slate-400 pt-1.5 flex items-baseline justify-between gap-4">
-              <span className="text-xs font-extrabold tracking-wide uppercase text-slate-900 whitespace-nowrap">
+              <span className="text-xs font-extrabold tracking-wide uppercase text-[#000000] whitespace-nowrap">
                 {r.totalLabel}
               </span>
-              <span className="text-[15px] font-extrabold text-slate-950 tabular-nums whitespace-nowrap">
+              <span className="text-[15px] font-extrabold text-[#000000] tabular-nums whitespace-nowrap">
                 {r.totalValue}
               </span>
             </div>
@@ -456,8 +459,8 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
 
           {/* Observación opcional */}
           {doc.notes && doc.notes.trim() !== '' && (
-            <p className="mt-2.5 pt-1.5 border-t border-slate-200 text-[11px] text-slate-700 whitespace-pre-line">
-              <span className="font-semibold text-slate-900">Observación: </span>
+            <p className="mt-2.5 pt-1.5 border-t border-slate-200 text-[11px] text-[#000000] whitespace-pre-line">
+              <span className="font-semibold text-[#000000]">Observación: </span>
               {doc.notes}
             </p>
           )}
@@ -466,7 +469,7 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
           {doc.showSignature && (
             <div
               data-normal-receipt-signatures="true"
-              className="mt-[25mm] pt-1 grid grid-cols-2 gap-10 text-center text-[10.5px] text-slate-700 break-inside-avoid"
+              className="mt-[25mm] pt-1 grid grid-cols-2 gap-10 text-center text-[10.5px] text-[#000000] break-inside-avoid"
             >
               <div>
                 <div className="border-t border-slate-500 pt-1 mx-4">
@@ -489,7 +492,7 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
       const row = r.salaryTableRow;
       return (
         <div
-          className="bg-white text-slate-900 print-receipt-sheet px-8 py-4.5"
+          className="bg-white text-[#000000] print-receipt-sheet px-8 py-4.5"
           style={forPreview ? { width: `${A4_SHEET_WIDTH_PX}px` } : undefined}
         >
           {/* Encabezado: Logotipo oficial + RECIBO DE PAGO | Recibo N° + Fecha */}
@@ -498,18 +501,18 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
               <PrintOfficialLogo size="receipt" />
               <div className="h-7 w-px bg-slate-200 shrink-0" aria-hidden="true" />
               <div className="min-w-0">
-                <h1 className="text-[14.5px] font-bold text-slate-950 leading-tight uppercase tracking-wide">
+                <h1 className="text-[14.5px] font-bold text-[#000000] leading-tight uppercase tracking-wide">
                   {doc.title || 'RECIBO DE PAGO'}
                 </h1>
                 {r.moduleSubtitle && (
-                  <p className="text-[11px] text-slate-600 leading-tight mt-0.5">
+                  <p className="text-[11px] text-[#000000] leading-tight mt-0.5">
                     {r.moduleSubtitle}
                   </p>
                 )}
               </div>
             </div>
 
-            <div className="text-right text-[11px] text-slate-700 shrink-0 tabular-nums whitespace-nowrap">
+            <div className="text-right text-[11px] text-[#000000] shrink-0 tabular-nums whitespace-nowrap">
               {doc.receiptNumber && (
                 <p className="font-bold text-xs text-[#D20201]">
                   Recibo N° {doc.receiptNumber}
@@ -517,7 +520,7 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
               )}
               <p className={doc.receiptNumber ? 'mt-0.5' : ''}>
                 Fecha:{' '}
-                <span className="font-semibold text-slate-950">
+                <span className="font-semibold text-[#000000]">
                   {doc.date || formatDateES(getLocalTodayISO())}
                 </span>
               </p>
@@ -528,12 +531,12 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
           {r.metaLines.length > 0 && (
             <div
               data-salary-receipt-meta="true"
-              className="mt-2.5 pb-2 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-[11.5px]"
+              className="mt-2.5 pb-2 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-[11.5px] text-[#000000]"
             >
               {r.metaLines.map((item, idx) => (
                 <div key={`${item.label}-${idx}`} className="flex items-baseline gap-1.5 min-w-0">
-                  <span className="text-slate-600 shrink-0">{item.label}:</span>
-                  <span className="font-semibold text-slate-950 min-w-0">{item.value}</span>
+                  <span className="text-[#000000] shrink-0">{item.label}:</span>
+                  <span className="font-semibold text-[#000000] min-w-0">{item.value}</span>
                 </div>
               ))}
             </div>
@@ -541,9 +544,9 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
 
           {/* Tabla horizontal de 6 columnas: Fecha | Concepto | Observación | Horas | Precio/hora | Importe */}
           <div className="mt-3">
-            <table className="w-full border-collapse text-[11px]" data-salary-receipt-table="true">
+            <table className="w-full border-collapse text-[11px] text-[#000000]" data-salary-receipt-table="true">
               <thead>
-                <tr className="border-y border-slate-300 bg-white text-slate-800">
+                <tr className="border-y border-slate-300 bg-white text-[#000000]">
                   <th className="py-1.5 px-1.5 text-left font-bold whitespace-nowrap w-[74px]">
                     Fecha
                   </th>
@@ -565,14 +568,14 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
                 </tr>
               </thead>
               <tbody>
-                <tr className="border-b border-slate-300 bg-white text-slate-950">
+                <tr className="border-b border-slate-300 bg-white text-[#000000]">
                   <td className="py-2 px-1.5 text-left font-medium tabular-nums whitespace-nowrap align-top">
                     {row.fecha}
                   </td>
-                  <td className="py-2 px-1.5 text-left font-semibold text-slate-900 align-top break-words">
+                  <td className="py-2 px-1.5 text-left font-semibold text-[#000000] align-top break-words">
                     {row.concepto}
                   </td>
-                  <td className="py-2 px-1.5 text-left font-medium text-slate-700 align-top break-words whitespace-pre-line">
+                  <td className="py-2 px-1.5 text-left font-medium text-[#000000] align-top break-words whitespace-pre-line">
                     {row.observacion?.trim() || '—'}
                   </td>
                   <td className="py-2 px-1.5 text-right font-medium tabular-nums whitespace-nowrap align-top">
@@ -594,10 +597,10 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
             data-salary-receipt-total="true"
             className="mt-3 px-2.5 py-1.5 bg-slate-100 border-y border-slate-300 flex items-baseline justify-between gap-4"
           >
-            <span className="text-xs font-extrabold tracking-wide uppercase text-slate-900">
+            <span className="text-xs font-extrabold tracking-wide uppercase text-[#000000]">
               {r.totalLabel}
             </span>
-            <span className="text-[14px] font-extrabold text-slate-950 tabular-nums whitespace-nowrap">
+            <span className="text-[14px] font-extrabold text-[#000000] tabular-nums whitespace-nowrap">
               {r.totalValue}
             </span>
           </div>
@@ -606,7 +609,7 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
           {doc.showSignature && (
             <div
               data-salary-receipt-signatures="true"
-              className="mt-[25mm] pt-1 grid grid-cols-2 gap-10 text-center text-[10.5px] text-slate-700 break-inside-avoid"
+              className="mt-[25mm] pt-1 grid grid-cols-2 gap-10 text-center text-[10.5px] text-[#000000] break-inside-avoid"
             >
               <div>
                 <div className="border-t border-slate-500 pt-1 mx-4">
@@ -626,7 +629,7 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
 
     return (
       <div
-        className="bg-white text-slate-900 print-receipt-sheet px-8 py-4.5"
+        className="bg-white text-[#000000] print-receipt-sheet px-8 py-4.5"
         style={forPreview ? { width: `${A4_SHEET_WIDTH_PX}px` } : undefined}
       >
         {/* Encabezado: Logotipo oficial + Título a la izquierda | Recibo N° + Fecha a la derecha */}
@@ -635,16 +638,16 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
             <PrintOfficialLogo size="receipt" />
             <div className="h-7 w-px bg-slate-200 shrink-0" aria-hidden="true" />
             <div className="min-w-0">
-              <h1 className="text-[14.5px] font-bold text-slate-950 leading-tight">
+              <h1 className="text-[14.5px] font-bold text-[#000000] leading-tight">
                 {doc.title}
               </h1>
-              <p className="text-[11px] text-slate-600 leading-tight mt-0.5">
+              <p className="text-[11px] text-[#000000] leading-tight mt-0.5">
                 {r.moduleSubtitle}
               </p>
             </div>
           </div>
 
-          <div className="text-right text-[11px] text-slate-700 shrink-0 tabular-nums whitespace-nowrap">
+          <div className="text-right text-[11px] text-[#000000] shrink-0 tabular-nums whitespace-nowrap">
             {doc.receiptNumber && (
               <p className="font-bold text-xs text-[#D20201]">
                 Recibo N° {doc.receiptNumber}
@@ -652,7 +655,7 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
             )}
             <p className={doc.receiptNumber ? 'mt-0.5' : ''}>
               Fecha:{' '}
-              <span className="font-semibold text-slate-950">
+              <span className="font-semibold text-[#000000]">
                 {doc.date || formatDateES(getLocalTodayISO())}
               </span>
             </p>
@@ -661,18 +664,18 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
 
         {/* Datos generales en líneas simples (sin recuadros) */}
         {r.metaLines.length > 0 && (
-          <div className="mt-2.5 pb-2 border-b border-slate-200 space-y-1 text-[11.5px]">
+          <div className="mt-2.5 pb-2 border-b border-slate-200 space-y-1 text-[11.5px] text-[#000000]">
             {r.metaLines.map((item, idx) => (
               <div key={`${item.label}-${idx}`} className="flex items-baseline gap-2">
-                <span className="text-slate-600 w-32 shrink-0">{item.label}:</span>
-                <span className="font-semibold text-slate-950 min-w-0">{item.value}</span>
+                <span className="text-[#000000] w-32 shrink-0">{item.label}:</span>
+                <span className="font-semibold text-[#000000] min-w-0">{item.value}</span>
               </div>
             ))}
           </div>
         )}
 
         {/* Detalle financiero alineado */}
-        <div className="mt-2.5 text-[11.5px]">
+        <div className="mt-2.5 text-[11.5px] text-[#000000]">
           {r.detailRows.length > 0 && (
             <div className="space-y-1 pb-1.5">
               {r.detailRows.map((row, idx) => (
@@ -680,8 +683,8 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
                   key={`${row.label}-${idx}`}
                   className="flex items-baseline justify-between gap-4 py-0.5"
                 >
-                  <span className="text-slate-700">{row.label}</span>
-                  <span className="font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                  <span className="text-[#000000]">{row.label}</span>
+                  <span className="font-semibold text-[#000000] tabular-nums whitespace-nowrap">
                     {row.value}
                   </span>
                 </div>
@@ -689,26 +692,26 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
             </div>
           )}
 
-          {/* TOTAL PAGADO destacado en gris suave */}
+          {/* TOTAL PAGADO destacado */}
           <div className="mt-1 px-2.5 py-1.5 bg-slate-100 border-y border-slate-300 flex items-baseline justify-between gap-4">
-            <span className="text-xs font-extrabold tracking-wide uppercase text-slate-900">
+            <span className="text-xs font-extrabold tracking-wide uppercase text-[#000000]">
               {r.totalLabel}
             </span>
-            <span className="text-[14px] font-extrabold text-slate-950 tabular-nums whitespace-nowrap">
+            <span className="text-[14px] font-extrabold text-[#000000] tabular-nums whitespace-nowrap">
               {r.totalValue}
             </span>
           </div>
 
           {/* Tipo de cambio y equivalente en Bs cuando corresponda */}
           {r.exchangeLines && r.exchangeLines.length > 0 && (
-            <div className="mt-1.5 space-y-0.5 text-[11px] text-slate-700">
+            <div className="mt-1.5 space-y-0.5 text-[11px] text-[#000000]">
               {r.exchangeLines.map((ex, idx) => (
                 <div
                   key={`${ex.label}-${idx}`}
                   className="flex items-baseline justify-between gap-4"
                 >
                   <span>{ex.label}:</span>
-                  <span className="font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                  <span className="font-semibold text-[#000000] tabular-nums whitespace-nowrap">
                     {ex.value}
                   </span>
                 </div>
@@ -719,10 +722,10 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
           {/* Saldo pendiente tras línea separadora */}
           {r.pendingBalanceValue !== undefined && (
             <div className="mt-2 pt-1.5 border-t border-slate-300 flex items-baseline justify-between gap-4 text-xs">
-              <span className="font-bold text-slate-800">
+              <span className="font-bold text-[#000000]">
                 {r.pendingBalanceLabel || 'Saldo pendiente'}:
               </span>
-              <span className="font-bold text-slate-950 tabular-nums whitespace-nowrap">
+              <span className="font-bold text-[#000000] tabular-nums whitespace-nowrap">
                 {r.pendingBalanceValue}
               </span>
             </div>
@@ -731,15 +734,15 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
 
         {/* Observación opcional en línea simple */}
         {doc.notes && doc.notes.trim() !== '' && (
-          <p className="mt-2 pt-1.5 border-t border-slate-200 text-[11px] text-slate-700 whitespace-pre-line">
-            <span className="font-semibold text-slate-900">Observación: </span>
+          <p className="mt-2 pt-1.5 border-t border-slate-200 text-[11px] text-[#000000] whitespace-pre-line">
+            <span className="font-semibold text-[#000000]">Observación: </span>
             {doc.notes}
           </p>
         )}
 
         {/* Firmas limpias con ~25 mm de espacio libre */}
         {doc.showSignature && (
-          <div className="mt-[25mm] pt-1 grid grid-cols-2 gap-10 text-center text-[10.5px] text-slate-700 break-inside-avoid">
+          <div className="mt-[25mm] pt-1 grid grid-cols-2 gap-10 text-center text-[10.5px] text-[#000000] break-inside-avoid">
             <div>
               <div className="border-t border-slate-500 pt-1 mx-4">
                 {doc.signatureLeftLabel || 'Pagado por — Tienda Ibnias'}
@@ -758,7 +761,7 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
 
   return (
     <div
-      className={`bg-white text-slate-900 ${
+      className={`bg-white text-[#000000] ${
         isHalf
           ? 'print-receipt-sheet px-7 py-5'
           : 'print-a4-sheet px-8 py-7'
@@ -771,16 +774,16 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
           <PrintOfficialLogo size="report" />
           <div className="h-8 w-px bg-slate-200 shrink-0" aria-hidden="true" />
           <div className="min-w-0">
-            <h1 className="text-base font-bold text-slate-900 leading-tight">
+            <h1 className="text-base font-bold text-[#000000] leading-tight">
               {doc.title}
             </h1>
             {doc.subtitle && (
-              <p className="text-[11px] text-slate-600 mt-0.5">{doc.subtitle}</p>
+              <p className="text-[11px] text-[#000000] mt-0.5">{doc.subtitle}</p>
             )}
           </div>
         </div>
 
-        <div className="text-right text-[11px] text-slate-700 shrink-0 tabular-nums whitespace-nowrap">
+        <div className="text-right text-[11px] text-[#000000] shrink-0 tabular-nums whitespace-nowrap">
           {doc.receiptNumber && (
             <p className="font-bold text-xs text-[#D20201]">
               Recibo N° {doc.receiptNumber}
@@ -788,7 +791,7 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
           )}
           <p className="mt-0.5">
             Fecha:{' '}
-            <span className="font-semibold text-slate-900">
+            <span className="font-semibold text-[#000000]">
               {doc.date || formatDateES(getLocalTodayISO())}
             </span>
           </p>
@@ -797,10 +800,10 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
 
       {/* Titular / Destinatario */}
       {doc.recipientName && (
-        <div className="mt-2.5 pb-2 border-b border-slate-200 flex items-baseline justify-between gap-2 text-xs">
+        <div className="mt-2.5 pb-2 border-b border-slate-200 flex items-baseline justify-between gap-2 text-xs text-[#000000]">
           <div>
-            <span className="text-slate-500">{doc.recipientLabel || 'Titular'}: </span>
-            <span className="font-bold text-slate-900">{doc.recipientName}</span>
+            <span className="text-[#000000]">{doc.recipientLabel || 'Titular'}: </span>
+            <span className="font-bold text-[#000000]">{doc.recipientName}</span>
           </div>
         </div>
       )}
@@ -823,12 +826,12 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
                   : 'border-slate-300 bg-white'
               }`}
             >
-              <p className="text-[9.5px] font-semibold uppercase tracking-wide text-slate-500 leading-tight">
+              <p className="text-[9.5px] font-semibold uppercase tracking-wide text-[#000000] leading-tight">
                 {item.label}
               </p>
               <p
                 className={`text-xs font-bold mt-0.5 tabular-nums whitespace-nowrap ${
-                  item.highlight ? 'text-[#D20201]' : 'text-slate-900'
+                  item.highlight ? 'text-[#D20201]' : 'text-[#000000]'
                 }`}
               >
                 {item.value}
@@ -849,14 +852,14 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
                 </h2>
               )}
               {section.rows.length === 0 ? (
-                <p className="text-[11px] text-slate-500 italic py-1.5">
+                <p className="text-[11px] text-[#000000] italic py-1.5">
                   {section.emptyMessage}
                 </p>
               ) : (() => {
                 const isAccounting = section.tableStyle === 'accounting';
                 return (
                   <table
-                    className={`w-full text-[11px] ${
+                    className={`w-full text-[11px] text-[#000000] ${
                       forPreview ? 'border-separate border-spacing-0' : 'border-collapse'
                     }`}
                   >
@@ -864,14 +867,14 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
                       <tr
                         className={
                           isAccounting
-                            ? 'border-y border-slate-300 bg-white text-slate-700'
-                            : 'border-y border-slate-400 bg-white text-slate-800'
+                            ? 'border-y border-slate-300 bg-white text-[#000000]'
+                            : 'border-y border-slate-400 bg-white text-[#000000]'
                         }
                       >
                         {section.columns.map((col, cIdx) => (
                           <th
                             key={cIdx}
-                            className={`py-1.5 px-2 font-bold whitespace-nowrap bg-white ${
+                            className={`py-1.5 px-2 font-bold text-[#000000] whitespace-nowrap bg-white ${
                               forPreview
                                 ? isAccounting
                                   ? 'sticky top-0 z-20 border-y border-slate-300 shadow-[0_1px_0_#cbd5e1]'
@@ -902,13 +905,12 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
                           {row.map((cell, cIdx) => {
                             const align = section.columns[cIdx]?.align;
                             const colLabel = section.columns[cIdx]?.label.toLowerCase() || '';
-                            let statusColorClass = 'text-slate-900';
+                            let statusColorClass = 'text-[#000000]';
                             if (isAccounting && colLabel === 'estado') {
                               const lower = cell.toLowerCase();
                               if (lower.includes('pagad')) statusColorClass = 'text-emerald-700 font-semibold';
                               else if (lower.includes('vencid')) statusColorClass = 'text-rose-700 font-semibold';
-                              else if (lower.includes('pendient')) statusColorClass = 'text-slate-500';
-                              else statusColorClass = 'text-slate-700';
+                              else statusColorClass = 'text-[#000000]';
                             }
                             return (
                               <td
@@ -933,8 +935,8 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
                         <tr
                           className={
                             isAccounting
-                              ? 'border-t-2 border-slate-700 border-b border-slate-400 bg-white font-bold text-slate-950 break-inside-avoid'
-                              : 'border-t-2 border-[#D20201] border-b border-slate-300 bg-white font-bold text-slate-900 break-inside-avoid'
+                              ? 'border-t-2 border-slate-700 border-b border-slate-400 bg-white font-bold text-[#000000] break-inside-avoid'
+                              : 'border-t-2 border-[#D20201] border-b border-slate-300 bg-white font-bold text-[#000000] break-inside-avoid'
                           }
                         >
                           {section.totalsRow.map((cell, cIdx) => {
@@ -945,7 +947,7 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
                                 className={`py-1.5 px-2 ${
                                   align === 'right'
                                     ? `text-right tabular-nums whitespace-nowrap ${
-                                        isAccounting ? 'text-slate-950' : 'text-[#D20201]'
+                                        isAccounting ? 'text-[#000000]' : 'text-[#D20201]'
                                       }`
                                     : align === 'center'
                                     ? 'text-center whitespace-nowrap'
@@ -973,13 +975,13 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
           className={`mt-3.5 px-3.5 py-2.5 rounded-lg border flex items-center justify-between gap-4 break-inside-avoid ${
             doc.footerBox.tone === 'emerald'
               ? 'border-[#A8D5BB] bg-[#EAF5EE]/70 text-[#1B5E39]'
-              : 'border-slate-300 bg-slate-50 text-slate-900'
+              : 'border-slate-300 bg-slate-50 text-[#000000]'
           }`}
         >
           <div className="min-w-0">
             <p className="text-xs font-bold">{doc.footerBox.title}</p>
             {doc.footerBox.subtitle && (
-              <p className="text-[10.5px] opacity-85 mt-0.5">{doc.footerBox.subtitle}</p>
+              <p className="text-[10.5px] mt-0.5">{doc.footerBox.subtitle}</p>
             )}
           </div>
           <span className="text-sm font-extrabold tabular-nums whitespace-nowrap shrink-0">
@@ -990,15 +992,15 @@ export const PrintableSheetBody: React.FC<{ doc: PrintableDocument; forPreview?:
 
       {/* Observación única */}
       {doc.notes && doc.notes.trim() !== '' && (
-        <div className="mt-3 px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-[11px] text-slate-800 whitespace-pre-line break-inside-avoid">
-          <span className="font-bold text-slate-900">Observación: </span>
+        <div className="mt-3 px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-[11px] text-[#000000] whitespace-pre-line break-inside-avoid">
+          <span className="font-bold text-[#000000]">Observación: </span>
           {doc.notes}
         </div>
       )}
 
       {/* Firmas para recibos */}
       {doc.showSignature && (
-        <div className="mt-7 pt-3 grid grid-cols-2 gap-10 text-center text-[11px] text-slate-700 break-inside-avoid">
+        <div className="mt-7 pt-3 grid grid-cols-2 gap-10 text-center text-[11px] text-[#000000] break-inside-avoid">
           <div>
             <div className="border-t border-slate-500 pt-1.5 mx-6">
               {doc.signatureLeftLabel || 'Entregado por (Tienda Ibnias)'}
@@ -1138,9 +1140,9 @@ export const PrintDocumentModal: React.FC<PrintDocumentModalProps> = ({
 
               <div className="flex items-center gap-1.5 shrink-0">
                 <AdminShareMenuButton
+                  document={doc}
                   onPrint={handlePrint}
-                  onSavePdf={handlePrint}
-                  ariaLabel="Compartir, imprimir o guardar PDF"
+                  ariaLabel="Imprimir, guardar PDF, guardar PNG o compartir"
                 />
                 <button
                   type="button"

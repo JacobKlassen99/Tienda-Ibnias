@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Eye, EyeOff, Loader2, Lock, X } from 'lucide-react';
+import { AlertCircle, Eye, EyeOff, Loader2, Lock, X } from 'lucide-react';
 import { formatPeriodEs } from '../../utils/cierreMensual';
 import { useRegisterBackModal } from '../../hooks/useBackNavigation';
 import { useAntiAutofillPassword } from '../../hooks/useAntiAutofillPassword';
@@ -8,6 +8,7 @@ interface ClosedMonthAuthModalProps {
   open: boolean;
   anio?: number;
   mes?: number;
+  isCurrentMonthClosed?: boolean;
   title?: string;
   subtitle?: string;
   description?: string;
@@ -20,15 +21,15 @@ interface ClosedMonthAuthModalProps {
 }
 
 /**
- * Modal de contraseña administrativa para:
- * - Autorización excepcional ante respuesta MES_CERRADO del backend
- * - Confirmación de cierre / reapertura mensual (admin.cierres.estado)
+ * Modal unificado de contraseña administrativa para autorizar operaciones
+ * en períodos cerrados o confirmar cierre/reapertura mensual.
  * Nunca guarda ni reutiliza la contraseña ingresada.
  */
 export const ClosedMonthAuthModal: React.FC<ClosedMonthAuthModalProps> = ({
   open,
   anio,
   mes,
+  isCurrentMonthClosed = false,
   title,
   subtitle,
   description,
@@ -64,14 +65,12 @@ export const ClosedMonthAuthModal: React.FC<ClosedMonthAuthModalProps> = ({
 
   const hasPeriod = Boolean(anio && mes && mes >= 1 && mes <= 12);
   const periodLabel = hasPeriod ? formatPeriodEs(anio!, mes!) : null;
-  const resolvedTitle =
-    title || (periodLabel ? `Mes cerrado: ${periodLabel}` : 'Mes cerrado');
-  const resolvedSubtitle = subtitle || 'Autorización excepcional requerida';
+  const resolvedTitle = title || 'Mes cerrado';
   const resolvedDescription =
     description ||
-    (periodLabel
-      ? `El período ${periodLabel} está cerrado en Google Sheets. Ingrese la contraseña de administrador para autorizar únicamente esta operación.`
-      : 'El período afectado se encuentra cerrado en Google Sheets. Ingrese la contraseña de administrador para autorizar únicamente esta operación.');
+    (isCurrentMonthClosed
+      ? 'Este período está cerrado. Solicita autorización para continuar con el registro.'
+      : 'Registra en el mes actual o solicita autorización para registrar en el mes cerrado.');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -82,47 +81,47 @@ export const ClosedMonthAuthModal: React.FC<ClosedMonthAuthModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-900/55 backdrop-blur-xs"
+      className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-xs no-print"
       role="dialog"
       aria-modal="true"
       aria-labelledby="closed-month-title"
     >
-      <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-2xl p-5 space-y-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="h-10 w-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center shrink-0">
-              <AlertTriangle className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <h3
-                id="closed-month-title"
-                className="text-base font-bold text-slate-900 leading-tight"
-              >
-                {resolvedTitle}
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5 leading-snug">
-                {resolvedSubtitle}
-              </p>
-            </div>
+      <div className="w-full max-w-sm rounded-3xl bg-white border border-slate-200 shadow-2xl p-6 relative space-y-4">
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={submitting}
+          className="absolute right-4 top-4 h-8 w-8 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center cursor-pointer disabled:opacity-50 transition"
+          aria-label="Cerrar"
+        >
+          <X className="h-4 w-4" />
+        </button>
+
+        <div className="text-center space-y-3">
+          <div className="h-12 w-12 rounded-full bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center mx-auto">
+            <Lock className="h-5 w-5" />
           </div>
 
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={submitting}
-            className="h-8 w-8 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50"
-            aria-label="Cerrar"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="rounded-xl bg-amber-50/90 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900 leading-relaxed">
-          {resolvedDescription}
+          <div className="space-y-1.5">
+            <h3 id="closed-month-title" className="text-base font-bold text-slate-900 leading-tight">
+              {resolvedTitle}
+            </h3>
+            {subtitle && (
+              <p className="text-xs font-medium text-slate-500 leading-snug">{subtitle}</p>
+            )}
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              {resolvedDescription}
+            </p>
+            {periodLabel && !title && (
+              <p className="text-xs font-semibold text-slate-700 pt-0.5">
+                Período: {periodLabel}
+              </p>
+            )}
+          </div>
         </div>
 
         {actionSummary && (
-          <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-xs font-medium text-slate-800 break-words">
+          <div className="rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs font-medium text-slate-800 break-words">
             {actionSummary}
           </div>
         )}
@@ -130,7 +129,7 @@ export const ClosedMonthAuthModal: React.FC<ClosedMonthAuthModalProps> = ({
         <form onSubmit={handleSubmit} className="space-y-3.5" autoComplete="off">
           <div>
             <label
-              htmlFor="closed-month-password-input"
+              htmlFor="closed-month-auth-pin"
               className="block text-xs font-semibold text-slate-700 mb-1.5"
             >
               Contraseña de administrador
@@ -150,13 +149,13 @@ export const ClosedMonthAuthModal: React.FC<ClosedMonthAuthModalProps> = ({
                 {...antiAutofillProps}
                 autoFocus
                 required
-                className="w-full h-11 rounded-xl border border-slate-200 bg-white pl-3.5 pr-11 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition"
+                className="w-full h-11 rounded-xl border border-slate-200 bg-white pl-3.5 pr-11 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#D20201]/20 focus:border-[#D20201] transition"
               />
               <button
                 type="button"
                 onClick={() => setShowPass((v) => !v)}
                 disabled={submitting}
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 h-8 w-8 rounded-lg text-slate-400 hover:text-slate-700 flex items-center justify-center cursor-pointer"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 h-8 w-8 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center cursor-pointer"
                 aria-label={showPass ? 'Ocultar' : 'Mostrar'}
               >
                 {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -165,8 +164,9 @@ export const ClosedMonthAuthModal: React.FC<ClosedMonthAuthModalProps> = ({
           </div>
 
           {error && (
-            <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-medium text-rose-700">
-              {error}
+            <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-medium text-rose-700 flex items-start gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+              <span className="leading-snug">{error}</span>
             </div>
           )}
 
@@ -175,25 +175,22 @@ export const ClosedMonthAuthModal: React.FC<ClosedMonthAuthModalProps> = ({
               type="button"
               onClick={onCancel}
               disabled={submitting}
-              className="h-11 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold cursor-pointer disabled:opacity-55"
+              className="h-11 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold cursor-pointer disabled:opacity-55 transition"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={submitting || !password.trim()}
-              className="h-11 rounded-xl bg-[#1E40AF] hover:bg-[#1D4ED8] text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-55"
+              className="h-11 rounded-xl bg-[#D20201] hover:bg-[#B80201] text-white text-sm font-semibold shadow-sm flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-55 transition px-2.5"
             >
               {submitting ? (
                 <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <Loader2 className="h-4 w-4 animate-spin shrink-0" />
                   <span>Verificando...</span>
                 </>
               ) : (
-                <>
-                  <Lock className="h-4 w-4" />
-                  <span>{confirmLabel}</span>
-                </>
+                <span className="truncate">{confirmLabel}</span>
               )}
             </button>
           </div>

@@ -23,11 +23,12 @@ export const WriteStatusNotice: React.FC<WriteStatusNoticeProps> = ({
     return (
       <div
         role="status"
+        data-write-status={status}
         className={`px-3 py-2 rounded-xl border border-blue-200 bg-blue-50 text-blue-800 text-xs flex items-center gap-2 ${className}`}
       >
         <Loader2 className="h-4 w-4 animate-spin shrink-0 text-blue-600" />
         <span className="font-medium">
-          {message || 'Guardando en Google Sheets...'}
+          {message || 'Guardando registro...'}
         </span>
       </div>
     );
@@ -41,7 +42,7 @@ export const WriteStatusNotice: React.FC<WriteStatusNoticeProps> = ({
       >
         <CheckCircle2 className="h-4 w-4 shrink-0" />
         <span className="font-medium">
-          {message || 'Guardado correctamente en Google Sheets.'}
+          {message || 'Guardado correctamente.'}
         </span>
       </div>
     );
@@ -51,6 +52,7 @@ export const WriteStatusNotice: React.FC<WriteStatusNoticeProps> = ({
     return (
       <div
         role="alert"
+        data-write-status={status}
         className={`px-3 py-2.5 rounded-xl border border-amber-300 bg-amber-50 text-amber-900 text-xs flex items-center justify-between gap-2.5 flex-wrap ${className}`}
       >
         <div className="flex items-start gap-2 min-w-0 flex-1">

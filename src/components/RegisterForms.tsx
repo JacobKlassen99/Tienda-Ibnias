@@ -23,9 +23,10 @@ import {
   isAmbiguousWriteResponse,
 } from '../api';
 import { verifyGeneralWriteOutcome } from '../sync/syncService';
-import { formatBs, formatNumber, parseInputNumber } from '../utils/adminFormat';
+import { formatBs, formatNumber, parseInputNumber, translateAdminError } from '../utils/adminFormat';
 import { getLocalTodayCalendarISO, parseCalendarDate } from '../utils/calendarDate';
 import { GENERAL_MODULES_META, getModuleMetaByFormId } from '../utils/generalModules';
+import { usePwaUpdateGuard } from '../utils/pwaUpdateGuard';
 import { CustomSelect } from './CustomSelect';
 import { WriteStatusNotice } from './WriteStatusNotice';
 
@@ -188,6 +189,25 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
     Number.isFinite(compraPrecioNum) &&
     compraPrecioNum > 0;
 
+  const hasActiveFormWork =
+    submitting ||
+    verifyingWrite ||
+    writeStatus === 'pending_confirmation' ||
+    (activeForm === 'inventario' &&
+      Boolean(invProducto.trim() || invDetalle.trim() || invPrecio.trim())) ||
+    (activeForm === 'caja_banco' &&
+      Boolean(cajaProducto.trim() || cajaDetalle.trim() || cajaPrecio.trim())) ||
+    (activeForm === 'vencidos' && Boolean(vencProducto.trim() || vencPrecioCompra.trim())) ||
+    (activeForm === 'compra' &&
+      Boolean(compraProducto.trim() || compraDetalle.trim() || compraPrecio.trim())) ||
+    (activeForm === 'bonificaciones' && Boolean(bonDetalle.trim() || bonMonto.trim()));
+
+  usePwaUpdateGuard(
+    'register-forms-dirty',
+    hasActiveFormWork,
+    'Tienes un registro en curso o sin guardar. Guarda o cancela antes de actualizar la aplicación.'
+  );
+
   const handleOpenModule = (moduleId: RegisterFormType) => {
     setActiveForm(moduleId);
     setLastSaved(null);
@@ -254,13 +274,13 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
           expectedMonto: params.expectedMonto,
         });
         if (verification.status === 'persisted') {
-          handleConfirmedSuccess(`${params.successMessage} (confirmado en Google Sheets).`);
+          handleConfirmedSuccess(`${params.successMessage} (confirmado correctamente).`);
           return;
         }
         if (verification.status === 'not_persisted') {
           setWriteStatus('error');
           setWriteMessage(
-            'El registro no se guardó en Google Sheets. Puede enviarlo nuevamente de forma segura.'
+            'El registro no se guardó. Puede enviarlo nuevamente de forma segura.'
           );
           pendingVerifyRef.current = null;
           onErrorToast('El registro no se completó; puede intentarlo nuevamente.');
@@ -282,7 +302,7 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
       } else if (isAmbiguousWriteResponse(res)) {
         setWriteStatus('pending_confirmation');
         setWriteMessage(
-          'La respuesta tardó más de lo esperado. Verificando si ya se guardó en Google Sheets...'
+          'La respuesta tardó más de lo esperado. Verificando si ya se guardó el registro...'
         );
         pendingVerifyRef.current = runVerification;
         await runVerification();
@@ -290,13 +310,16 @@ export const RegisterForms: React.FC<RegisterFormsProps> = ({
         setWriteStatus('idle');
         onSessionExpired();
       } else {
-        const msg = res.error || 'No se pudo guardar el registro.';
+        const msg = translateAdminError(res.error, 'No se pudo guardar el registro.');
         setWriteStatus('error');
         setWriteMessage(msg);
         onErrorToast(msg);
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Error al guardar';
+      const msg = translateAdminError(
+        err instanceof Error ? err.message : null,
+        'Error al guardar el registro.'
+      );
       setWriteStatus('error');
       setWriteMessage(msg);
       onErrorToast(msg);

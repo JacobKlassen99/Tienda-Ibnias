@@ -170,7 +170,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess }) => {
 
         {/* Footer */}
         <div className="mt-7 text-center text-xs text-slate-400">
-          Tienda Ibnias &bull; Google Sheets Cloud
+          Tienda Ibnias &bull; Gestión Comercial
         </div>
       </div>
     </div>

@@ -229,7 +229,7 @@ export const CierreMensualModule: React.FC<CierreMensualViewProps> = ({
 
         <p className="text-xs text-slate-600">
           {isSelectedClosed
-            ? `${formatPeriodEs(selectedYear, selectedMonth)} está cerrado en Google Sheets. Toda modificación posterior exigirá contraseña administrativa y quedará registrada en el historial.`
+            ? `${formatPeriodEs(selectedYear, selectedMonth)} está cerrado. Toda modificación posterior exigirá contraseña administrativa y quedará registrada en el historial.`
             : `${formatPeriodEs(selectedYear, selectedMonth)} está abierto para registros y modificaciones normales.`}
         </p>
       </div>
@@ -316,8 +316,8 @@ export const CierreMensualModule: React.FC<CierreMensualViewProps> = ({
         subtitle="Confirmación administrativa requerida"
         description={
           pendingAction?.nextEstado === 'CERRADO'
-            ? 'Al cerrar este período en Google Sheets, cualquier registro, edición o eliminación posterior exigirá contraseña administrativa y quedará auditado.'
-            : 'Al reabrir este período en Google Sheets, volverán a permitirse operaciones normales sin bloqueo de cierre.'
+            ? 'Al cerrar este período, cualquier registro, edición o eliminación posterior exigirá contraseña administrativa y quedará auditado.'
+            : 'Al reabrir este período, volverán a permitirse operaciones normales sin bloqueo de cierre.'
         }
         confirmLabel={
           pendingAction?.nextEstado === 'CERRADO' ? 'Confirmar cierre' : 'Confirmar reapertura'
@@ -467,7 +467,7 @@ export const HistorialPostCierreModule: React.FC<HistorialPostCierreModuleProps>
             Sin modificaciones posteriores al cierre
           </p>
           <p className="text-xs text-slate-400 mt-0.5">
-            Las operaciones autorizadas en períodos cerrados se registran automáticamente en Google Sheets.
+            Las operaciones autorizadas en períodos cerrados se registran automáticamente en el historial.
           </p>
         </div>
       ) : (

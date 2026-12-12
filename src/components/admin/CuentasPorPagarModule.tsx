@@ -107,7 +107,7 @@ import {
 import { getAdminMemoryData, verifyAdminWriteOutcome } from '../../sync/syncService';
 import { WriteStatusNotice } from '../WriteStatusNotice';
 import { ConfirmDialog } from './ConfirmDialog';
-import { PrintableDocument } from './PrintDocumentModal';
+import { PrintableDocument, PrintReceiptLineItem } from './PrintDocumentModal';
 import {
   AdminMobileHeaderOverride,
   MobileSubScreenHeader,
@@ -843,6 +843,14 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
             )
           : '';
 
+      const isoProgramada = toCalendarISO(pago.FechaProgramada || matchedCuota?.FechaProgramada || '');
+      const scheduledMonthIdx =
+        isoProgramada && isoProgramada.length >= 7 ? Number(isoProgramada.slice(5, 7)) - 1 : -1;
+      const scheduledMonth =
+        pago.TipoPago === 'PROGRAMADO' && scheduledMonthIdx >= 0
+          ? MONTH_NAMES_ES[scheduledMonthIdx] || ''
+          : '';
+
       const showExchange =
         pago.Moneda === 'USD' || (Number(pago.TipoCambio) > 0 && Number(pago.TipoCambio) !== 1);
       const equivBs =
@@ -859,20 +867,38 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
 
       // #12 Rediseño exclusivo del recibo para préstamos con plan de pagos
       if (isPlan) {
-        const conceptoPlan =
-          pago.TipoPago === 'EXTRAORDINARIO'
-            ? `${baseDeudaNombre} — Pago extraordinario`
-            : `${baseDeudaNombre} — ${scheduledLabel || 'Cuota'}`;
         const manualDetalle = (pago.Detalle || '').trim();
         const lowerManual = manualDetalle.toLowerCase();
         const showManualDetalle =
           manualDetalle !== '' &&
           lowerManual !== 'pago de deuda' &&
           !/^pago cuota #\d+$/i.test(manualDetalle) &&
+          !/^cuota\s*(n[°º]?\s*)?\d+/i.test(manualDetalle) &&
           lowerManual !== 'pago extraordinario' &&
-          lowerManual !== conceptoPlan.toLowerCase() &&
+          lowerManual !== scheduledMonth.toLowerCase() &&
           lowerManual !== baseDeudaNombre.toLowerCase() &&
           lowerManual !== (scheduledLabel || '').toLowerCase();
+
+        const planMetaLines: PrintReceiptLineItem[] = [
+          { label: 'Cliente', value: resolvedAcreedor?.Nombre || '—' },
+          ...(pago.TipoPago === 'PROGRAMADO' && cuotaNumero
+            ? [{ label: 'Cuota', value: `Nº ${cuotaNumero}` }]
+            : pago.TipoPago === 'EXTRAORDINARIO'
+              ? [{ label: 'Tipo', value: 'Pago extraordinario' }]
+              : []),
+          { label: 'Método de pago', value: String(pago.MetodoPago || '—') },
+        ];
+
+        const detalleParts: string[] = [];
+        if (pago.TipoPago === 'PROGRAMADO' && scheduledMonth) {
+          detalleParts.push(scheduledMonth);
+        } else if (pago.TipoPago === 'EXTRAORDINARIO') {
+          detalleParts.push('Pago extraordinario');
+        }
+        if (showManualDetalle) {
+          detalleParts.push(manualDetalle);
+        }
+        const detallePlan = detalleParts.join(' — ') || '—';
 
         return {
           format: 'half-a4',
@@ -882,15 +908,12 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
           receipt: {
             moduleSubtitle: 'Cuentas por pagar',
             receiptLayout: 'plan-loan',
-            metaLines: [
-              { label: 'Cliente', value: resolvedAcreedor?.Nombre || '—' },
-              { label: 'Método de pago', value: String(pago.MetodoPago || '—') },
-            ],
+            metaLines: planMetaLines,
             detailRows: [],
             planBreakdownColumns: {
               fecha: formatDateES(pago.FechaReal),
-              concepto: conceptoPlan,
-              detalle: showManualDetalle ? manualDetalle : '—',
+              concepto: baseDeudaNombre,
+              detalle: detallePlan,
               saldoAnterior: formatReceiptCurrency(pago.SaldoAnterior, pago.Moneda),
               interes: formatReceiptCurrency(pago.Interes, pago.Moneda),
               capital: formatReceiptCurrency(pago.Capital, pago.Moneda),
@@ -1053,11 +1076,11 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
     []
   );
 
-  const handlePrintAcreedorExtracto = (
+  const buildAcreedorExtractoDoc = (
     acreedor: Acreedor,
     explicitMoneda?: DeudaMoneda,
     bounds?: { desde?: string; hasta?: string; label?: string }
-  ) => {
+  ): PrintableDocument => {
     const summary = clientSummaries.get(acreedor.ID);
     const targetMoneda: DeudaMoneda =
       explicitMoneda ||
@@ -1093,7 +1116,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
       ]);
     });
 
-    onPrintDocument({
+    return {
       format: 'a4',
       title: 'Extracto de Cliente',
       subtitle: `${targetMoneda === 'USD' ? 'Cuenta en USD ($)' : 'Cuenta en Bs'}${
@@ -1138,7 +1161,15 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
         },
       ],
       notes: acreedor.Observacion,
-    });
+    };
+  };
+
+  const handlePrintAcreedorExtracto = (
+    acreedor: Acreedor,
+    explicitMoneda?: DeudaMoneda,
+    bounds?: { desde?: string; hasta?: string; label?: string }
+  ) => {
+    onPrintDocument(buildAcreedorExtractoDoc(acreedor, explicitMoneda, bounds));
   };
 
   const handleExportAcreedorExtractoExcel = (
@@ -1205,7 +1236,10 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
     ]);
   };
 
-  const handlePrintDeudaExtracto = (deuda: Deuda, mode: 'reales' | 'completo' = extractoMode) => {
+  const buildDeudaExtractoDoc = (
+    deuda: Deuda,
+    mode: 'reales' | 'completo' = extractoMode
+  ): PrintableDocument => {
     const acreedor = acreedorById.get(deuda.AcreedorID);
     const extracto = buildDeudaExtracto({
       deuda,
@@ -1215,7 +1249,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
       todayISO,
     });
 
-    onPrintDocument({
+    return {
       format: 'a4',
       title: 'Extracto de Préstamo',
       subtitle: `${deuda.Detalle} · ${deuda.Modalidad === 'PLAN' ? 'Plan de pago' : 'Préstamo normal'} · ${
@@ -1266,7 +1300,11 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
         },
       ],
       notes: deuda.Observacion,
-    });
+    };
+  };
+
+  const handlePrintDeudaExtracto = (deuda: Deuda, mode: 'reales' | 'completo' = extractoMode) => {
+    onPrintDocument(buildDeudaExtractoDoc(deuda, mode));
   };
 
   const handleExportDeudaExtractoExcel = (deuda: Deuda, mode: 'reales' | 'completo' = extractoMode) => {
@@ -1317,7 +1355,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
     ]);
   };
 
-  const handlePrintPlan = (deuda: Deuda) => {
+  const buildPlanDoc = (deuda: Deuda): PrintableDocument => {
     const acreedor = acreedorById.get(deuda.AcreedorID);
     const cuotas = adminData.planes_pago
       .filter((c) => c.DeudaID === deuda.ID)
@@ -1330,7 +1368,7 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
     const finalScheduledBalance =
       cuotas.length > 0 ? Number(cuotas[cuotas.length - 1].SaldoPrevisto) || 0 : 0;
 
-    onPrintDocument({
+    return {
       format: 'a4',
       title: 'Plan de Pagos',
       subtitle: `${deuda.Detalle} · Tasa anual ${formatNumber(deuda.TasaAnual, 2)}%`,
@@ -1377,7 +1415,11 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
           ],
         },
       ],
-    });
+    };
+  };
+
+  const handlePrintPlan = (deuda: Deuda) => {
+    onPrintDocument(buildPlanDoc(deuda));
   };
 
   const handleExportPlanExcel = (deuda: Deuda) => {
@@ -1432,9 +1474,9 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
     ]);
   };
 
-  const handlePrintRegistroGeneral = () => {
+  const buildRegistroGeneralDoc = (): PrintableDocument => {
     const acrName = regAcreedorId ? acreedorById.get(regAcreedorId)?.Nombre : undefined;
-    onPrintDocument({
+    return {
       format: 'a4',
       title: 'Registro General — Cuentas por Pagar',
       subtitle: `${registroPeriodLabel}${acrName ? ` · ${acrName}` : ''}${regMetodo ? ` · ${regMetodo}` : ''}`,
@@ -1475,7 +1517,11 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
           ],
         },
       ],
-    });
+    };
+  };
+
+  const handlePrintRegistroGeneral = () => {
+    onPrintDocument(buildRegistroGeneralDoc());
   };
 
   const handleExportRegistroExcel = () => {
@@ -2943,26 +2989,34 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
   // ============================================================================
 
   const mobileHeaderHandlersRef = useRef({
+    buildPlanDoc,
     handlePrintPlan,
     handleExportPlanExcel,
+    buildDeudaExtractoDoc,
     handlePrintDeudaExtracto,
     handleExportDeudaExtractoExcel,
     openEditDeuda,
     openEditAcreedor,
+    buildAcreedorExtractoDoc,
     handlePrintAcreedorExtracto,
     handleExportAcreedorExtractoExcel,
+    buildRegistroGeneralDoc,
     handlePrintRegistroGeneral,
     handleExportRegistroExcel,
   });
   mobileHeaderHandlersRef.current = {
+    buildPlanDoc,
     handlePrintPlan,
     handleExportPlanExcel,
+    buildDeudaExtractoDoc,
     handlePrintDeudaExtracto,
     handleExportDeudaExtractoExcel,
     openEditDeuda,
     openEditAcreedor,
+    buildAcreedorExtractoDoc,
     handlePrintAcreedorExtracto,
     handleExportAcreedorExtractoExcel,
+    buildRegistroGeneralDoc,
     handlePrintRegistroGeneral,
     handleExportRegistroExcel,
   };
@@ -3012,10 +3066,10 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
         },
         rightActions: (
           <AdminShareMenuButton
-            onPrint={() =>
-              mobileHeaderHandlersRef.current.handlePrintDeudaExtracto(selectedDeuda, currentMode)
+            getDocument={() =>
+              mobileHeaderHandlersRef.current.buildDeudaExtractoDoc(selectedDeuda, currentMode)
             }
-            onSavePdf={() =>
+            onPrint={() =>
               mobileHeaderHandlersRef.current.handlePrintDeudaExtracto(selectedDeuda, currentMode)
             }
             onExportExcel={() =>
@@ -3051,12 +3105,12 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
               <Pencil className="h-4 w-4 text-slate-700" />
             </button>
             <AdminShareMenuButton
-              onPrint={() =>
+              getDocument={() =>
                 isPlan
-                  ? mobileHeaderHandlersRef.current.handlePrintPlan(selectedDeuda)
-                  : mobileHeaderHandlersRef.current.handlePrintDeudaExtracto(selectedDeuda)
+                  ? mobileHeaderHandlersRef.current.buildPlanDoc(selectedDeuda)
+                  : mobileHeaderHandlersRef.current.buildDeudaExtractoDoc(selectedDeuda)
               }
-              onSavePdf={() =>
+              onPrint={() =>
                 isPlan
                   ? mobileHeaderHandlersRef.current.handlePrintPlan(selectedDeuda)
                   : mobileHeaderHandlersRef.current.handlePrintDeudaExtracto(selectedDeuda)
@@ -3082,14 +3136,14 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
         },
         rightActions: (
           <AdminShareMenuButton
-            onPrint={() =>
-              mobileHeaderHandlersRef.current.handlePrintAcreedorExtracto(
+            getDocument={() =>
+              mobileHeaderHandlersRef.current.buildAcreedorExtractoDoc(
                 selectedAcreedor,
                 acreedorExtractoMoneda,
                 currentAcreedorExtractoBounds
               )
             }
-            onSavePdf={() =>
+            onPrint={() =>
               mobileHeaderHandlersRef.current.handlePrintAcreedorExtracto(
                 selectedAcreedor,
                 acreedorExtractoMoneda,
@@ -3137,10 +3191,10 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
               <Pencil className="h-4 w-4 text-slate-700" />
             </button>
             <AdminShareMenuButton
-              onPrint={() =>
-                mobileHeaderHandlersRef.current.handlePrintAcreedorExtracto(selectedAcreedor)
+              getDocument={() =>
+                mobileHeaderHandlersRef.current.buildAcreedorExtractoDoc(selectedAcreedor)
               }
-              onSavePdf={() =>
+              onPrint={() =>
                 mobileHeaderHandlersRef.current.handlePrintAcreedorExtracto(selectedAcreedor)
               }
               onExportExcel={() =>
@@ -3177,8 +3231,8 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
         rightActions: (
           <AdminShareMenuButton
             disabled={registroLoading}
+            getDocument={() => mobileHeaderHandlersRef.current.buildRegistroGeneralDoc()}
             onPrint={() => mobileHeaderHandlersRef.current.handlePrintRegistroGeneral()}
-            onSavePdf={() => mobileHeaderHandlersRef.current.handlePrintRegistroGeneral()}
             onExportExcel={() => mobileHeaderHandlersRef.current.handleExportRegistroExcel()}
           />
         ),
@@ -3402,8 +3456,8 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
             }}
             rightActions={
               <AdminShareMenuButton
+                getDocument={() => buildDeudaExtractoDoc(deuda, extracto.mode)}
                 onPrint={() => handlePrintDeudaExtracto(deuda, extracto.mode)}
-                onSavePdf={() => handlePrintDeudaExtracto(deuda, extracto.mode)}
                 onExportExcel={() => handleExportDeudaExtractoExcel(deuda, extracto.mode)}
               />
             }
@@ -3659,10 +3713,8 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                 <Pencil className="h-4 w-4 text-slate-700" />
               </button>
               <AdminShareMenuButton
+                getDocument={() => (isPlan ? buildPlanDoc(deuda) : buildDeudaExtractoDoc(deuda))}
                 onPrint={() => (isPlan ? handlePrintPlan(deuda) : handlePrintDeudaExtracto(deuda))}
-                onSavePdf={() =>
-                  isPlan ? handlePrintPlan(deuda) : handlePrintDeudaExtracto(deuda)
-                }
                 onExportExcel={() =>
                   isPlan ? handleExportPlanExcel(deuda) : handleExportDeudaExtractoExcel(deuda)
                 }
@@ -4213,10 +4265,10 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
             }}
             rightActions={
               <AdminShareMenuButton
-                onPrint={() =>
-                  handlePrintAcreedorExtracto(acreedor, targetMoneda, currentAcreedorExtractoBounds)
+                getDocument={() =>
+                  buildAcreedorExtractoDoc(acreedor, targetMoneda, currentAcreedorExtractoBounds)
                 }
-                onSavePdf={() =>
+                onPrint={() =>
                   handlePrintAcreedorExtracto(acreedor, targetMoneda, currentAcreedorExtractoBounds)
                 }
                 onExportExcel={() =>
@@ -4645,8 +4697,8 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                 <Pencil className="h-4 w-4 text-slate-700" />
               </button>
               <AdminShareMenuButton
+                getDocument={() => buildAcreedorExtractoDoc(acreedor)}
                 onPrint={() => handlePrintAcreedorExtracto(acreedor)}
-                onSavePdf={() => handlePrintAcreedorExtracto(acreedor)}
                 onExportExcel={() => handleExportAcreedorExtractoExcel(acreedor)}
               />
             </>
@@ -5690,8 +5742,8 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
               activeSection === 'registro' ? (
                 <AdminShareMenuButton
                   disabled={registroLoading}
+                  getDocument={buildRegistroGeneralDoc}
                   onPrint={handlePrintRegistroGeneral}
-                  onSavePdf={handlePrintRegistroGeneral}
                   onExportExcel={handleExportRegistroExcel}
                 />
               ) : undefined
@@ -6200,8 +6252,18 @@ export const CuentasPorPagarModule: React.FC<CuentasPorPagarModuleProps> = ({
                     className={`h-10 px-4 rounded-xl text-xs font-semibold flex items-center gap-1.5 ${ADMIN_BTN_PRIMARY}`}
                   >
                     <Printer className="h-3.5 w-3.5" />
-                    <span>Imprimir recibo</span>
+                    <span>Ver recibo</span>
                   </button>
+                  <AdminShareMenuButton
+                    document={savedPaymentReceiptDoc}
+                    onPrint={() => {
+                      const doc = savedPaymentReceiptDoc;
+                      setPagoModalOpen(false);
+                      setSavedPaymentReceiptDoc(null);
+                      onPrintDocument(doc);
+                    }}
+                    ariaLabel="Compartir o guardar recibo"
+                  />
                   <button
                     type="button"
                     onClick={() => {

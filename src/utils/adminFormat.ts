@@ -33,17 +33,29 @@ export function getLocalTodayISO(): string {
 }
 
 /**
- * Normaliza mensajes provenientes del servidor para presentar "Cliente / Clientes"
- * en lugar de "Acreedor / Acreedores" en toda la interfaz visible de Administración.
+ * Normaliza mensajes provenientes del servidor para presentar lenguaje claro
+ * (ej. "Cliente / Clientes" en lugar de "Acreedor / Acreedores", sin términos técnicos).
  */
 export function translateAdminError(message?: string | null, fallback = 'Ocurrió un error.'): string {
   const raw = String(message ?? '').trim();
   if (!raw) return fallback;
+  if (/^MES_CERRADO\b/i.test(raw)) {
+    return 'Este período está cerrado. Solicita autorización para continuar con el registro.';
+  }
+  if (/^Error en el servidor:\s*HTTP\s*\d+/i.test(raw) || /\bHTTP\s*[45]\d{2}\b/i.test(raw)) {
+    return 'No se pudo completar la conexión con el servidor. Intente nuevamente.';
+  }
   return raw
+    .replace(/\bMES_CERRADO\b\s*[:-]?\s*/gi, '')
+    .replace(/\bGoogle Sheets\b/gi, 'el sistema')
+    .replace(/\bGoogle Apps Script\b/gi, 'el servidor')
+    .replace(/\bApps Script\b/gi, 'el servidor')
+    .replace(/\bBackend\b/gi, 'servidor')
     .replace(/\bAcreedores\b/g, 'Clientes')
     .replace(/\bacreedores\b/g, 'clientes')
     .replace(/\bAcreedor\b/g, 'Cliente')
-    .replace(/\bacreedor\b/g, 'cliente');
+    .replace(/\bacreedor\b/g, 'cliente')
+    .trim() || fallback;
 }
 
 /**

@@ -182,8 +182,8 @@ describe('1. Encabezados fijos opacos en pantallas y tablas', () => {
   });
 });
 
-describe('2. Botón unificado Compartir (Imprimir, Guardar PDF, Exportar Excel)', () => {
-  it('AdminShareMenuButton renderiza botón blanco con icono azul Share y sin texto visible', () => {
+describe('2. Botón unificado Compartir (Imprimir, Guardar PDF, Guardar PNG, Exportar Excel, WhatsApp)', () => {
+  it('AdminShareMenuButton renderiza botón blanco con icono institucional rojo Share2 y sin texto visible', () => {
     const html = renderToStaticMarkup(
       React.createElement(AdminShareMenuButton, {
         onPrint: () => {},
@@ -194,7 +194,7 @@ describe('2. Botón unificado Compartir (Imprimir, Guardar PDF, Exportar Excel)'
     assert.match(html, /data-admin-share-button="true"/);
     assert.match(html, /bg-white/);
     assert.match(html, /border-slate-200/);
-    assert.match(html, /text-blue-600/);
+    assert.match(html, /text-\[#D20201\]/);
     assert.doesNotMatch(html, />Compartir</);
     assert.doesNotMatch(html, />Imprimir</);
     assert.doesNotMatch(html, />Excel</);
@@ -205,20 +205,26 @@ describe('2. Botón unificado Compartir (Imprimir, Guardar PDF, Exportar Excel)'
     assert.equal(html, '');
   });
 
-  it('AdminShareMenuButton define opciones Imprimir (azul), Guardar PDF (rojo) y Exportar Excel (verde) en portal', () => {
+  it('AdminShareMenuButton define Imprimir (azul), Guardar PDF (#D20201), Guardar imagen PNG (morado), Exportar Excel (verde) y WhatsApp en portal', () => {
     const src = readSource('src/components/admin/AdminShareMenuButton.tsx');
     assert.match(src, /createPortal\(menuContent, document\.body\)/);
     assert.match(src, /<Printer className="h-4 w-4 text-blue-600 shrink-0" \/>/);
     assert.match(src, /<span>Imprimir<\/span>/);
-    assert.match(src, /<FileDown className="h-4 w-4 text-red-600 shrink-0" \/>/);
-    assert.match(src, /<span>Guardar PDF<\/span>/);
+    assert.match(src, /<FileText className="h-4 w-4 text-\[#D20201\] shrink-0" \/>/);
+    assert.match(src, /<span className="truncate">Guardar PDF<\/span>/);
+    assert.match(src, /<ImageIcon className="h-4 w-4 text-violet-600 shrink-0" \/>/);
+    assert.match(src, /<span className="truncate">Guardar imagen PNG<\/span>/);
     assert.match(src, /<FileSpreadsheet className="h-4 w-4 text-emerald-600 shrink-0" \/>/);
     assert.match(src, /<span>Exportar Excel<\/span>/);
+    assert.match(src, /<span className="truncate">Compartir por WhatsApp<\/span>/);
+    assert.match(src, /<span>Imagen PNG<\/span>/);
+    assert.match(src, /<span>Documento PDF<\/span>/);
   });
 
-  it('PrintDocumentModal y todos los módulos administrativos con exportación usan AdminShareMenuButton', () => {
+  it('PrintDocumentModal, ReportsView y todos los módulos administrativos con exportación usan AdminShareMenuButton', () => {
     const files = [
       'src/components/admin/PrintDocumentModal.tsx',
+      'src/components/ReportsView.tsx',
       'src/components/admin/CuentasPorPagarModule.tsx',
       'src/components/admin/SueldosModule.tsx',
       'src/components/admin/VentasUtilidadesModule.tsx',
@@ -230,6 +236,8 @@ describe('2. Botón unificado Compartir (Imprimir, Guardar PDF, Exportar Excel)'
     }
     const modalSrc = readSource('src/components/admin/PrintDocumentModal.tsx');
     assert.doesNotMatch(modalSrc, /<span>Imprimir \/ PDF<\/span>/);
+    const pwaInstallSrc = readSource('src/components/PWAInstallPrompt.tsx');
+    assert.match(pwaInstallSrc, /<Share className="h-3\.5 w-3\.5 text-\[#007AFF\]" \/>/);
   });
 });
 
@@ -351,7 +359,7 @@ describe('5. Ajustes puntuales del recibo de pago de planes (plan-loan)', () => 
     );
     assert.match(
       html,
-      /data-plan-receipt-equiv="true"[^>]*class="[^"]*text-\[13px\][^"]*font-bold[^"]*text-slate-950/
+      /data-plan-receipt-equiv="true"[^>]*class="[^"]*text-\[13px\][^"]*font-bold[^"]*text-\[#000000\]/
     );
     assert.ok(
       !html.slice(equivIdx, totalIdx).includes('TC:'),

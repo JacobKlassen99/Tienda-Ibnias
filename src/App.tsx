@@ -54,6 +54,8 @@ import {
   normalizeCierresResponse,
   normalizeHistorialCierresResponse,
 } from './utils/cierreMensual';
+import { getLocalTodayCalendarISO } from './utils/calendarDate';
+import { translateAdminError } from './utils/adminFormat';
 import { Navbar } from './components/Navbar';
 import { LoginView } from './components/LoginView';
 import { RegisterForms } from './components/RegisterForms';
@@ -65,6 +67,7 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAUpdateBanner } from './components/PWAUpdateBanner';
 import { PWAInstallPrompt } from './components/PWAInstallPrompt';
 import { usePWAUpdate } from './hooks/usePWAUpdate';
+import { usePwaUpdateGuard } from './utils/pwaUpdateGuard';
 import {
   BACK_PRIORITY,
   BackNavigationProvider,
@@ -182,8 +185,14 @@ export default function App() {
   const adminSyncing = adminSyncStatus === 'syncing';
   const generalSyncing = generalSyncStatus === 'syncing';
 
-  // PWA Auto Update detection
-  const { showBanner, updating, updateNow, dismissUpdate } = usePWAUpdate();
+  // PWA Auto Update detection (manual confirmation only, protected by dirty/pending guards)
+  const { showBanner, updating, blockedReason, updateNow, dismissUpdate } = usePWAUpdate();
+
+  usePwaUpdateGuard(
+    'closed-month-auth-challenge',
+    Boolean(closedMonthChallenge),
+    'Finaliza o cancela la autorización de mes cerrado antes de actualizar la aplicación.'
+  );
 
   // Escuchar conectividad real del navegador
   useEffect(() => {
@@ -648,7 +657,10 @@ export default function App() {
             ? {
                 ...prev,
                 submitting: false,
-                modalError: outcome.error || 'Contraseña de administrador incorrecta.',
+                modalError: translateAdminError(
+                  outcome.error,
+                  'Contraseña de administrador incorrecta.'
+                ),
               }
             : null
         );
@@ -659,8 +671,10 @@ export default function App() {
           ? {
               ...prev,
               submitting: false,
-              modalError:
-                err instanceof Error ? err.message : 'No se pudo completar la autorización.',
+              modalError: translateAdminError(
+                err instanceof Error ? err.message : null,
+                'No se pudo completar la autorización.'
+              ),
             }
           : null
       );
@@ -784,7 +798,7 @@ export default function App() {
               addToast(
                 'success',
                 params.estado === 'CERRADO' ? 'Mes cerrado' : 'Mes reabierto',
-                `${params.mes.toString().padStart(2, '0')}/${params.anio} confirmado en Google Sheets.`
+                `${params.mes.toString().padStart(2, '0')}/${params.anio} confirmado correctamente.`
               );
               await handleLoadCierresAndHistorial(activeKey);
               return { success: true };
@@ -801,14 +815,14 @@ export default function App() {
         }
         return {
           success: false,
-          error: res.error || 'No se pudo actualizar el estado del mes.',
+          error: translateAdminError(res.error, 'No se pudo actualizar el estado del mes.'),
         };
       }
 
       addToast(
         'success',
         params.estado === 'CERRADO' ? 'Mes cerrado' : 'Mes reabierto',
-        `${params.mes.toString().padStart(2, '0')}/${params.anio} actualizado en Google Sheets.`
+        `${params.mes.toString().padStart(2, '0')}/${params.anio} actualizado correctamente.`
       );
       await handleLoadCierresAndHistorial(activeKey);
       return { success: true };
@@ -816,7 +830,7 @@ export default function App() {
     [addToast, handleAdminAuthInvalid, handleLoadCierresAndHistorial]
   );
 
-  // Marcar registro del historial como contabilizado en Google Sheets (admin.cierres.contabilizar)
+  // Marcar registro del historial como contabilizado (admin.cierres.contabilizar)
   const handleMarkPostClosingAccounted = useCallback(
     async (id: string) => {
       const currentToken = tokenRef.current;
@@ -835,7 +849,7 @@ export default function App() {
               addToast(
                 'success',
                 'Modificación contabilizada',
-                'Registro confirmado en Google Sheets.'
+                'Registro confirmado correctamente.'
               );
               return;
             }
@@ -854,12 +868,12 @@ export default function App() {
         addToast(
           'error',
           'Error al contabilizar',
-          res.error || 'No se pudo marcar la modificación como contabilizada.'
+          translateAdminError(res.error, 'No se pudo marcar la modificación como contabilizada.')
         );
         return;
       }
 
-      addToast('success', 'Modificación contabilizada', 'Registro actualizado en Google Sheets.');
+      addToast('success', 'Modificación contabilizada', 'Registro actualizado correctamente.');
       await handleLoadCierresAndHistorial(activeKey);
     },
     [addToast, handleAdminAuthInvalid, handleLoadCierresAndHistorial]
@@ -1027,6 +1041,8 @@ export default function App() {
         <PWAUpdateBanner
           show={showBanner}
           updating={updating}
+          blockedReason={blockedReason}
+          hasBottomNav={false}
           onUpdate={updateNow}
           onDismiss={dismissUpdate}
         />
@@ -1036,6 +1052,12 @@ export default function App() {
   }
 
   const isAdminUnlockedView = activeTab === 'admin' && Boolean(adminAuth);
+  const [curYearStr, curMonthStr] = getLocalTodayCalendarISO().split('-');
+  const currentCalYear = Number(curYearStr);
+  const currentCalMonth = Number(curMonthStr);
+  const isCurrentMonthClosed = cierresMensuales.some(
+    (c) => c.Anio === currentCalYear && c.Mes === currentCalMonth && c.Estado === 'CERRADO'
+  );
 
   return (
     <BackNavigationProvider enabled={Boolean(token && role)}>
@@ -1181,12 +1203,12 @@ export default function App() {
         </main>
       </div>
 
-      {/* Modal global de autorización excepcional para respuestas MES_CERRADO */}
+      {/* Modal global de autorización excepcional para períodos cerrados */}
       <ClosedMonthAuthModal
         open={Boolean(closedMonthChallenge)}
         anio={closedMonthChallenge?.anio}
         mes={closedMonthChallenge?.mes}
-        actionSummary={closedMonthChallenge?.error}
+        isCurrentMonthClosed={isCurrentMonthClosed}
         submitting={Boolean(closedMonthChallenge?.submitting)}
         error={closedMonthChallenge?.modalError ?? null}
         onConfirm={handleConfirmClosedMonthChallenge}
@@ -1200,6 +1222,8 @@ export default function App() {
         <PWAUpdateBanner
           show={showBanner}
           updating={updating}
+          blockedReason={blockedReason}
+          hasBottomNav={true}
           onUpdate={updateNow}
           onDismiss={dismissUpdate}
         />
